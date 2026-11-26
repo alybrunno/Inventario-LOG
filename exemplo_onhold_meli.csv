@@ -1,0 +1,9 @@
+ROTA;PACOTE;MOTIVO;MOTORISTA;ENDERECO;STATUS
+R-1001;ABC123;Ausente no endereço;João Silva;Rua das Flores 100, Jardim América, São Paulo - SP, 01000-000;PENDENTE
+R-1001;DEF456;Endereço não localizado;João Silva;Av. Brasil 2000, Centro, Osasco - SP, 06000-000;INSUCESSO
+R-1002;GHI789;Cliente recusou;Maria Souza;Rua XV de Novembro 55, Centro, São Paulo - SP, 01010-000;INSUCESSO
+R-1002;JKL012;Pendente de entrega;Maria Souza;Rua Alegre 12, Vila Nova, Guarulhos - SP, 07000-000;PENDENTE
+R-1003;MNO345;Ausente no endereço;Carlos Lima;Av. Paulista 1500, Bela Vista, São Paulo - SP, 01310-000;INSUCESSO
+R-1003;PQR678;Área de risco;Carlos Lima;Rua do Porto 9, Centro, Santos - SP, 11000-000;INSUCESSO
+R-1004;STU901;Pendente de entrega;Ana Costa;Rua das Palmeiras 300, Jardim, Campinas - SP, 13000-000;PENDENTE
+R-1004;VWX234;Destinatário mudou-se;Ana Costa;Av. Central 800, Centro, São Paulo - SP, 01020-000;INSUCESSO

@@ -1,0 +1,17 @@
+# OS
+Thumbs.db
+.DS_Store
+
+# Editor
+.vscode/
+.idea/
+
+# Logs
+*.log
+
+# Local Firebase (se usar CLI)
+.firebase/
+firebase-debug.log
+
+# Credenciais locais (opcional — descomente se mantiver config fora do repo)
+# js/firebase-config.js

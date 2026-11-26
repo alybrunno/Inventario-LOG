@@ -1,0 +1,246 @@
+/* ============================================================
+   receipts.js — comprovantes
+   - Insucesso: layout térmico (58/80mm) + imagem PNG (WhatsApp)
+   - Devolução: layout A4 + exportação PDF (jsPDF)
+   ============================================================ */
+(function () {
+  const { el, escapeHtml, fmtDate, fmtDateTime, toast } = window.U;
+
+  // ---------------- Comprovante de INSUCESSO ----------------
+  // data: { pacotes:[{id, motivo_real}], motorista, operador, dataHora }
+  function comprovanteInsucesso(data) {
+    const dh = fmtDateTime(data.dataHora || new Date());
+    const linhasHtml = data.pacotes.map(p =>
+      `<div class="r-item"><span class="r-id">${escapeHtml(p.id)}</span></div>`).join('');
+
+    const html = `
+      <div class="thermal" id="print-area">
+        <div class="t-center t-bold t-lg">INVENTÁRIO LOG</div>
+        <div class="t-center">Comprovante de Insucesso</div>
+        <div class="t-sep"></div>
+        <div><b>Data/Hora:</b> ${dh}</div>
+        <div><b>Motorista:</b> ${escapeHtml(data.motorista || '—')}</div>
+        <div><b>Operador:</b> ${escapeHtml(data.operador || '—')}</div>
+        <div class="t-sep"></div>
+        <div class="t-bold">Pacotes devolvidos (${data.pacotes.length}):</div>
+        ${linhasHtml}
+        <div class="t-sep"></div>
+        <div class="t-center t-small">Documento gerado pelo Inventário LOG</div>
+      </div>`;
+
+    const wrap = el('div');
+    wrap.innerHTML = thermalStyle() + html;
+
+    const actions = el('div', { class: 'btn-row', style: 'margin-top:1rem' });
+    const btnPrint = el('button', { class: 'btn btn-primary', text: '🖨 Imprimir (térmica)' });
+    const btnPng = el('button', { class: 'btn btn-ok', text: '🖼 Gerar PNG (WhatsApp)' });
+    btnPrint.addEventListener('click', () => printElement(wrap.querySelector('#print-area')));
+    btnPng.addEventListener('click', () => exportPng(wrap.querySelector('#print-area'), `comprovante_insucesso_${Date.now()}.png`));
+    actions.appendChild(btnPrint);
+    actions.appendChild(btnPng);
+
+    const container = el('div');
+    container.appendChild(wrap);
+    container.appendChild(actions);
+    return container;
+  }
+
+  function thermalStyle() {
+    return `<style>
+      .thermal { width: 280px; margin: 0 auto; background:#fff; color:#000;
+        font-family: ui-monospace, "Courier New", monospace; font-size: 14px; padding: 10px 12px; border:1px solid #ddd; }
+      .thermal .t-center { text-align:center; }
+      .thermal .t-bold { font-weight:800; }
+      .thermal .t-lg { font-size: 18px; }
+      .thermal .t-small { font-size: 11px; }
+      .thermal .t-sep { border-top: 1px dashed #000; margin: 6px 0; }
+      .thermal .r-item { padding: 2px 0; border-bottom: 1px dotted #bbb; }
+      .thermal .r-id { font-weight:700; }
+    </style>`;
+  }
+
+  function printElement(node) {
+    const w = window.open('', '_blank', 'width=360,height=640');
+    if (!w) { toast('Bloqueado pelo navegador. Permita pop-ups para imprimir.', 'warn'); return; }
+    w.document.write(`<html><head><title>Comprovante</title>${thermalStyle()}
+      <style>@media print{@page{margin:4mm;}} body{margin:0;}</style></head>
+      <body>${node.outerHTML}</body></html>`);
+    w.document.close();
+    w.focus();
+    setTimeout(() => { w.print(); }, 350);
+  }
+
+  // Renderiza o nó em canvas (sem libs externas) e baixa PNG vertical.
+  function exportPng(node, filename) {
+    const lines = [];
+    node.querySelectorAll('div').forEach(d => {
+      const text = d.textContent.trim();
+      if (!text && !d.classList.contains('t-sep')) return;
+      lines.push({ text, sep: d.classList.contains('t-sep'), bold: d.classList.contains('t-bold') || d.classList.contains('t-lg'), big: d.classList.contains('t-lg'), center: d.classList.contains('t-center') });
+    });
+    const W = 600, pad = 40, lh = 40;
+    const H = pad * 2 + lines.length * lh;
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#000';
+    let y = pad + lh / 2;
+    lines.forEach(l => {
+      if (l.sep) {
+        ctx.setLineDash([6, 6]); ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke(); ctx.setLineDash([]);
+      } else {
+        ctx.font = `${l.bold ? '700' : '400'} ${l.big ? 30 : 22}px "Courier New", monospace`;
+        ctx.textAlign = l.center ? 'center' : 'left';
+        ctx.fillText(l.text, l.center ? W / 2 : pad, y + 6);
+      }
+      y += lh;
+    });
+    cv.toBlob(blob => {
+      const url = URL.createObjectURL(blob);
+      const a = el('a', { href: url, download: filename });
+      document.body.appendChild(a); a.click(); a.remove();
+      URL.revokeObjectURL(url);
+      toast('PNG gerado. Compartilhe no WhatsApp.', 'ok');
+    });
+  }
+
+  // ---------------- Comprovante de DEVOLUÇÃO (A4 + PDF) ----------------
+  // data: { devolucaoId, dataHora, pacotes:[pacote...], operador }
+  function comprovanteDevolucao(data) {
+    const rows = data.pacotes.map(p => `
+      <tr>
+        <td>${escapeHtml(p.id)}</td>
+        <td>${fmtDate(p.data_rota)}</td>
+        <td>${escapeHtml(p.motivo_sistematico || '—')}</td>
+        <td>${escapeHtml(p.motivo_real || '—')}</td>
+        <td>${escapeHtml(p.transportadora || '—')}</td>
+      </tr>`).join('');
+
+    const html = `
+      <div class="a4" id="print-area">
+        <div class="a4-head">
+          <div class="a4-logo">LOG</div>
+          <div>
+            <div class="a4-title">Comprovante de Devolução</div>
+            <div class="a4-sub">Inventário LOG — Centro Logístico</div>
+          </div>
+        </div>
+        <div class="a4-meta">
+          <div><b>Devolução:</b> ${escapeHtml(data.devolucaoId)}</div>
+          <div><b>Data/Hora:</b> ${fmtDateTime(data.dataHora || new Date())}</div>
+          <div><b>Operador:</b> ${escapeHtml(data.operador || '—')}</div>
+          <div><b>Total de pacotes:</b> ${data.pacotes.length}</div>
+        </div>
+        <table class="a4-table">
+          <thead><tr><th>ID do Pacote</th><th>Data Rota</th><th>Motivo Sistemático</th><th>Motivo Real</th><th>Transportadora</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+        <div class="a4-sign">
+          <div>_______________________________<br/>Responsável LOG</div>
+          <div>_______________________________<br/>Recebedor Centro Logístico</div>
+        </div>
+      </div>`;
+
+    const wrap = el('div');
+    wrap.innerHTML = a4Style() + html;
+
+    const actions = el('div', { class: 'btn-row', style: 'margin-top:1rem' });
+    const btnPrint = el('button', { class: 'btn btn-primary', text: '🖨 Imprimir (A4)' });
+    const btnPdf = el('button', { class: 'btn btn-accent', text: '📄 Exportar PDF' });
+    btnPrint.addEventListener('click', () => printA4(wrap.querySelector('#print-area')));
+    btnPdf.addEventListener('click', () => exportPdf(data));
+    actions.appendChild(btnPrint);
+    actions.appendChild(btnPdf);
+
+    const container = el('div');
+    container.appendChild(wrap);
+    container.appendChild(actions);
+    return container;
+  }
+
+  function a4Style() {
+    return `<style>
+      .a4 { background:#fff; color:#000; max-width:760px; margin:0 auto; padding:28px 32px; border:1px solid #ddd; font-family: Arial, sans-serif; }
+      .a4-head { display:flex; align-items:center; gap:14px; border-bottom:2px solid #1d3557; padding-bottom:12px; margin-bottom:14px; }
+      .a4-logo { width:52px; height:52px; border-radius:10px; background:#1d3557; color:#fff; font-weight:800; display:flex; align-items:center; justify-content:center; }
+      .a4-title { font-size:20px; font-weight:800; }
+      .a4-sub { color:#555; font-size:13px; }
+      .a4-meta { display:grid; grid-template-columns:1fr 1fr; gap:4px 20px; font-size:13px; margin-bottom:14px; }
+      .a4-table { width:100%; border-collapse:collapse; font-size:12px; }
+      .a4-table th, .a4-table td { border:1px solid #bbb; padding:6px 8px; text-align:left; }
+      .a4-table th { background:#eef2f8; }
+      .a4-sign { display:flex; justify-content:space-between; margin-top:50px; font-size:12px; text-align:center; gap:30px; }
+    </style>`;
+  }
+
+  function printA4(node) {
+    const w = window.open('', '_blank', 'width=800,height=900');
+    if (!w) { toast('Bloqueado pelo navegador. Permita pop-ups para imprimir.', 'warn'); return; }
+    w.document.write(`<html><head><title>Comprovante de Devolução</title>${a4Style()}
+      <style>@media print{@page{size:A4; margin:12mm;}} body{margin:0;}</style></head>
+      <body>${node.outerHTML}</body></html>`);
+    w.document.close(); w.focus();
+    setTimeout(() => w.print(), 350);
+  }
+
+  function exportPdf(data) {
+    const jsPDFns = window.jspdf;
+    if (!jsPDFns || !jsPDFns.jsPDF) { toast('jsPDF não carregou (sem internet?).', 'error'); return; }
+    const doc = new jsPDFns.jsPDF({ unit: 'pt', format: 'a4' });
+    const M = 40; let y = M;
+    doc.setFillColor(29, 53, 87); doc.rect(M, y, 34, 34, 'F');
+    doc.setTextColor(255); doc.setFont('helvetica', 'bold'); doc.setFontSize(14);
+    doc.text('LOG', M + 17, y + 22, { align: 'center' });
+    doc.setTextColor(0); doc.setFontSize(16);
+    doc.text('Comprovante de Devolução', M + 46, y + 14);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(90);
+    doc.text('Inventário LOG — Centro Logístico', M + 46, y + 28);
+    doc.setTextColor(0); y += 54;
+    doc.setDrawColor(29, 53, 87); doc.setLineWidth(1.3); doc.line(M, y, 555, y); y += 18;
+
+    doc.setFontSize(10);
+    const meta = [
+      `Devolução: ${data.devolucaoId}`,
+      `Data/Hora: ${fmtDateTime(data.dataHora || new Date())}`,
+      `Operador: ${data.operador || '—'}`,
+      `Total de pacotes: ${data.pacotes.length}`
+    ];
+    meta.forEach((m, i) => doc.text(m, M + (i % 2) * 270, y + Math.floor(i / 2) * 15));
+    y += 15 * Math.ceil(meta.length / 2) + 12;
+
+    const headers = ['ID Pacote', 'Data Rota', 'Motivo Sist.', 'Motivo Real', 'Transp.'];
+    const colX = [M, M + 150, M + 225, M + 330, M + 440];
+    const colW = [150, 75, 105, 110, 115];
+    doc.setFillColor(238, 242, 248); doc.rect(M, y - 11, 515, 18, 'F');
+    doc.setFont('helvetica', 'bold');
+    headers.forEach((h, i) => doc.text(h, colX[i] + 3, y + 1));
+    doc.setFont('helvetica', 'normal'); y += 18;
+
+    data.pacotes.forEach(p => {
+      if (y > 780) { doc.addPage(); y = M; }
+      const cells = [p.id, fmtDate(p.data_rota), p.motivo_sistematico || '—', p.motivo_real || '—', p.transportadora || '—'];
+      let maxLines = 1;
+      const wrapped = cells.map((c, i) => {
+        const lines = doc.splitTextToSize(String(c), colW[i] - 6);
+        maxLines = Math.max(maxLines, lines.length);
+        return lines;
+      });
+      wrapped.forEach((lines, i) => doc.text(lines, colX[i] + 3, y));
+      const rowH = maxLines * 11 + 4;
+      doc.setDrawColor(200); doc.line(M, y + rowH - 10, 555, y + rowH - 10);
+      y += rowH;
+    });
+
+    y += 40;
+    doc.text('_____________________________', M, y);
+    doc.text('_____________________________', M + 280, y);
+    doc.text('Responsável LOG', M + 40, y + 14);
+    doc.text('Recebedor Centro Logístico', M + 300, y + 14);
+
+    doc.save(`comprovante_devolucao_${data.devolucaoId}.pdf`);
+    toast('PDF gerado.', 'ok');
+  }
+
+  window.Receipts = { comprovanteInsucesso, comprovanteDevolucao };
+})();

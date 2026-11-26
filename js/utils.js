@@ -1,0 +1,226 @@
+/* ============================================================
+   utils.js — helpers compartilhados
+   ============================================================ */
+(function () {
+  // ---- Status enum ----
+  const STATUS = {
+    EM_ROTA: 'Em Rota',
+    COM_DRIVER: 'Pacote Com Driver',
+    NO_PISO: 'Pacote No Piso',
+    AGUARDANDO_DEV: 'Pacote Aguardando Devolução',
+    DEV_2TENT: 'Aguardando Devolução 2ª Tentativa',
+    DEVOLVIDO: 'Pacote Devolvido',
+    ENTREGUE: 'Pacote Entregue',
+    RESOLVIDO: 'Pacote Resolvido'
+  };
+
+  const STATUS_ORDER = [
+    STATUS.EM_ROTA, STATUS.COM_DRIVER, STATUS.NO_PISO,
+    STATUS.AGUARDANDO_DEV, STATUS.DEV_2TENT, STATUS.DEVOLVIDO,
+    STATUS.ENTREGUE, STATUS.RESOLVIDO
+  ];
+
+  // Status considerados "resolvidos" (não contam atraso)
+  const FINALIZADOS = [STATUS.DEVOLVIDO, STATUS.ENTREGUE, STATUS.RESOLVIDO];
+
+  const STATUS_CLASS = {
+    [STATUS.EM_ROTA]: 'st-em-rota',
+    [STATUS.COM_DRIVER]: 'st-com-driver',
+    [STATUS.NO_PISO]: 'st-no-piso',
+    [STATUS.AGUARDANDO_DEV]: 'st-aguardando',
+    [STATUS.DEV_2TENT]: 'st-2tent',
+    [STATUS.DEVOLVIDO]: 'st-devolvido',
+    [STATUS.ENTREGUE]: 'st-entregue',
+    [STATUS.RESOLVIDO]: 'st-resolvido'
+  };
+
+  function statusBadge(status) {
+    const cls = STATUS_CLASS[status] || 'st-resolvido';
+    return `<span class="badge ${cls}">${escapeHtml(status || '—')}</span>`;
+  }
+
+  // ---- DOM helpers ----
+  function el(tag, attrs = {}, children = []) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === 'class') node.className = v;
+      else if (k === 'html') node.innerHTML = v;
+      else if (k === 'text') node.textContent = v;
+      else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2), v);
+      else if (v !== null && v !== undefined) node.setAttribute(k, v);
+    }
+    (Array.isArray(children) ? children : [children]).forEach(c => {
+      if (c == null) return;
+      node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+    });
+    return node;
+  }
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+  function escapeHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  // ---- Toast ----
+  function toast(msg, type = '', ms = 3200) {
+    const c = document.getElementById('toast-container');
+    const t = el('div', { class: 'toast ' + type, text: msg });
+    c.appendChild(t);
+    setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 250); }, ms);
+  }
+
+  // ---- Modal ----
+  function modal({ title, body, actions }) {
+    const root = document.getElementById('modal-root');
+    const overlay = el('div', { class: 'modal-overlay' });
+    const box = el('div', { class: 'modal' });
+    if (title) box.appendChild(el('h3', { text: title }));
+    const bodyNode = el('div');
+    if (typeof body === 'string') bodyNode.innerHTML = body;
+    else if (body) bodyNode.appendChild(body);
+    box.appendChild(bodyNode);
+
+    const actionsNode = el('div', { class: 'modal-actions' });
+    const close = () => overlay.remove();
+    (actions || [{ label: 'Fechar', class: 'btn-ghost' }]).forEach(a => {
+      const b = el('button', { class: 'btn ' + (a.class || 'btn-ghost'), text: a.label });
+      b.addEventListener('click', () => { if (!a.onClick || a.onClick(close) !== false) { if (a.keepOpen !== true) close(); } });
+      actionsNode.appendChild(b);
+    });
+    box.appendChild(actionsNode);
+    overlay.appendChild(box);
+    overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
+    root.appendChild(overlay);
+    return { close, box, bodyNode };
+  }
+
+  function confirmDialog(message, { title = 'Confirmar', danger = false } = {}) {
+    return new Promise(resolve => {
+      modal({
+        title,
+        body: `<p>${escapeHtml(message)}</p>`,
+        actions: [
+          { label: 'Cancelar', class: 'btn-ghost', onClick: () => resolve(false) },
+          { label: 'Confirmar', class: danger ? 'btn-danger' : 'btn-primary', onClick: () => resolve(true) }
+        ]
+      });
+    });
+  }
+
+  // ---- City extraction from address ----
+  // Estratégias: padrões comuns de endereço BR.
+  function extractCity(endereco) {
+    if (!endereco) return '';
+    let s = String(endereco).trim();
+    // Remove CEP
+    s = s.replace(/\b\d{5}-?\d{3}\b/g, ' ');
+    // Padrão "Cidade - UF" ou "Cidade/UF"
+    let m = s.match(/([A-Za-zÀ-ÿ'.\s]+?)\s*[-\/]\s*([A-Z]{2})(?:\b|,|$)/);
+    if (m) return cleanCity(m[1]);
+    // Dividido por vírgula: tenta penúltimo/último segmento textual
+    const parts = s.split(',').map(p => p.trim()).filter(Boolean);
+    if (parts.length >= 2) {
+      // último que não seja UF sozinho
+      for (let i = parts.length - 1; i >= 0; i--) {
+        const p = parts[i].replace(/\b[A-Z]{2}\b/, '').trim();
+        if (p && !/^\d+$/.test(p) && p.length > 2) return cleanCity(p);
+      }
+    }
+    return cleanCity(parts[parts.length - 1] || s);
+  }
+  function cleanCity(c) {
+    return String(c).replace(/\s+/g, ' ').replace(/[,.\-]+$/, '').trim();
+  }
+
+  // ---- Date helpers ----
+  function todayISO() {
+    const d = new Date();
+    return d.toISOString().slice(0, 10);
+  }
+  function parseDateFlexible(v) {
+    if (!v) return null;
+    if (v instanceof Date) return v;
+    if (typeof v === 'object' && typeof v.toDate === 'function') return v.toDate(); // Firestore Timestamp
+    const s = String(v).trim();
+    let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); // ISO
+    if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+    m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/); // dd/mm/yyyy
+    if (m) return new Date(+m[3], +m[2] - 1, +m[1]);
+    const d = new Date(s);
+    return isNaN(d) ? null : d;
+  }
+  function daysBetween(from, to = new Date()) {
+    const a = parseDateFlexible(from);
+    if (!a) return null;
+    const ms = to.setHours(0,0,0,0) - new Date(a).setHours(0,0,0,0);
+    return Math.floor(ms / 86400000);
+  }
+  function fmtDate(v) {
+    const d = parseDateFlexible(v);
+    if (!d) return '—';
+    return d.toLocaleDateString('pt-BR');
+  }
+  function fmtDateTime(v) {
+    const d = parseDateFlexible(v);
+    if (!d) return '—';
+    return d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }
+
+  // ---- CSV parser (separador ;) ----
+  function parseCSV(text, sep = ';') {
+    const clean = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    const lines = clean.split('\n').filter(l => l.trim().length > 0);
+    if (!lines.length) return { header: [], rows: [] };
+    const header = splitCsvLine(lines[0], sep).map(h => h.trim().toUpperCase());
+    const rows = lines.slice(1).map(line => {
+      const cells = splitCsvLine(line, sep);
+      const obj = {};
+      header.forEach((h, i) => { obj[h] = (cells[i] || '').trim(); });
+      return obj;
+    });
+    return { header, rows };
+  }
+  function splitCsvLine(line, sep) {
+    const out = []; let cur = ''; let inQ = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQ && line[i + 1] === '"') { cur += '"'; i++; }
+        else inQ = !inQ;
+      } else if (ch === sep && !inQ) { out.push(cur); cur = ''; }
+      else cur += ch;
+    }
+    out.push(cur);
+    return out;
+  }
+
+  // ---- Sound feedback ----
+  let audioCtx = null;
+  function beep(ok = true) {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.connect(g); g.connect(audioCtx.destination);
+      o.frequency.value = ok ? 880 : 240;
+      g.gain.value = 0.12;
+      o.start();
+      setTimeout(() => o.stop(), ok ? 120 : 260);
+    } catch (e) { /* silencioso */ }
+  }
+
+  // ---- Misc ----
+  function uid(prefix = '') { return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+  function normalizeId(id) { return String(id || '').trim(); }
+  function debounce(fn, ms = 300) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+
+  window.U = {
+    STATUS, STATUS_ORDER, FINALIZADOS, STATUS_CLASS, statusBadge,
+    el, $, $$, escapeHtml, toast, modal, confirmDialog,
+    extractCity, todayISO, parseDateFlexible, daysBetween, fmtDate, fmtDateTime,
+    parseCSV, beep, uid, normalizeId, debounce
+  };
+})();

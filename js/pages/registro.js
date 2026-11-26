@@ -1,0 +1,162 @@
+/* ============================================================
+   pages/registro.js — Fluxo 2: Registro Físico (conferência)
+   ============================================================ */
+(function () {
+  const { el, $, toast, beep, statusBadge, escapeHtml, confirmDialog, normalizeId } = window.U;
+  const S = window.U.STATUS;
+
+  let sessao = []; // pacotes conferidos nesta sessão: {id, motivo_real, motorista}
+
+  async function render(container) {
+    sessao = [];
+    container.innerHTML = `
+      <h2 class="page-title">Registro Físico (Conferência)</h2>
+      <div class="row">
+        <div class="card">
+          <h3>Bipar pacote</h3>
+          <div id="scanner-mount"></div>
+        </div>
+        <div class="card" id="form-card">
+          <h3>Dados do pacote</h3>
+          <div id="form-area"><p class="empty">Bipe um pacote para começar.</p></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Conferidos nesta sessão <span class="pill-count" id="sess-count">0</span></h3>
+        <div id="sess-list"><p class="empty">Nenhum pacote conferido ainda.</p></div>
+        <div class="btn-row">
+          <button class="btn btn-ok" id="gerar-comprovante" disabled>Gerar Comprovante (Térmico/PNG)</button>
+        </div>
+      </div>
+    `;
+
+    Scanner.mount($('#scanner-mount', container), id => onScan(id, container));
+    $('#gerar-comprovante', container).addEventListener('click', () => gerarComprovante(container));
+    renderSessao(container);
+  }
+
+  async function onScan(id, container) {
+    id = normalizeId(id);
+    if (!id) return;
+    let pacote = await DB.getPacote(id);
+    const formArea = $('#form-area', container);
+
+    if (!pacote) {
+      // RN: pacote inexistente → alerta e permite criar manualmente
+      beep(false);
+      const ok = await confirmDialog(`Pacote ${id} não existe no inventário (não veio em CSV). Deseja criar o registro físico manualmente?`, { title: 'Pacote não encontrado' });
+      if (!ok) return;
+      pacote = { id, id_pacote: id, status: null, motivo_sistematico: '', motorista: '', _novo: true };
+    }
+    showForm(container, pacote);
+  }
+
+  function showForm(container, pacote) {
+    const formArea = $('#form-area', container);
+    formArea.innerHTML = '';
+    const info = el('div', { class: 'card', style: 'box-shadow:none;border:1px solid var(--c-border);margin-bottom:.8rem' });
+    info.innerHTML = `<div><b>Pacote:</b> <span class="mono">${escapeHtml(pacote.id)}</span></div>
+      <div><b>Status atual:</b> ${pacote.status ? statusBadge(pacote.status) : '<i>novo</i>'}</div>
+      <div><b>Rota:</b> ${escapeHtml(pacote.rota || '—')} &nbsp; <b>Cidade:</b> ${escapeHtml(pacote.cidade || '—')}</div>`;
+    formArea.appendChild(info);
+
+    const form = el('form');
+    form.innerHTML = `
+      <label>Motivo sistemático (editável)
+        <input type="text" id="f-motsis" value="${escapeHtml(pacote.motivo_sistematico || '')}" />
+      </label>
+      <label>Motivo real (conferência)
+        <input type="text" id="f-motreal" value="${escapeHtml(pacote.motivo_real || '')}" placeholder="Ex: endereço errado" />
+      </label>
+      <label>Motorista
+        <input type="text" id="f-motorista" value="${escapeHtml(pacote.motorista || '')}" />
+      </label>
+      <label>Tentou entregar? (tentativa de reversão)
+        <select id="f-reversao">
+          <option value="">Selecione</option>
+          <option value="sim">Sim</option>
+          <option value="nao">Não</option>
+        </select>
+      </label>
+      <button type="submit" class="btn btn-primary btn-block">Confirmar → Pacote No Piso</button>
+    `;
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      await confirmar(container, pacote, form);
+    });
+    formArea.appendChild(form);
+  }
+
+  async function confirmar(container, pacote, form) {
+    const motsis = $('#f-motsis', form).value.trim();
+    const motreal = $('#f-motreal', form).value.trim();
+    const motorista = $('#f-motorista', form).value.trim();
+    const reversaoVal = $('#f-reversao', form).value;
+    const operador = Auth.current();
+
+    const extra = {
+      id_pacote: pacote.id,
+      motivo_sistematico: motsis,
+      motivo_real: motreal,
+      motorista,
+      tentativa_reversao: reversaoVal === 'sim' ? true : (reversaoVal === 'nao' ? false : null),
+      bipado_fisicamente: true,
+      status: S.NO_PISO
+    };
+    if (pacote._novo) extra.criado_em = fb.firebase.firestore.FieldValue.serverTimestamp();
+
+    await DB.upsertPacote(pacote.id, extra);
+    await DB.addHistorico({
+      tipo: 'registro_fisico',
+      id_pacote: pacote.id,
+      status_anterior: pacote.status || null,
+      status_novo: S.NO_PISO,
+      operador: operador ? operador.uid : null,
+      detalhes: { motivo_real: motreal, motorista, tentativa_reversao: extra.tentativa_reversao }
+    });
+
+    sessao.push({ id: pacote.id, motivo_real: motreal, motorista });
+    beep(true);
+    toast(`Pacote ${pacote.id} → No Piso.`, 'ok');
+    $('#form-area', container).innerHTML = '<p class="empty">Bipe o próximo pacote.</p>';
+    renderSessao(container);
+  }
+
+  function renderSessao(container) {
+    const list = $('#sess-list', container);
+    $('#sess-count', container).textContent = sessao.length;
+    $('#gerar-comprovante', container).disabled = sessao.length === 0;
+    if (!sessao.length) { list.innerHTML = '<p class="empty">Nenhum pacote conferido ainda.</p>'; return; }
+    list.innerHTML = '';
+    sessao.forEach(s => {
+      const item = el('div', { class: 'list-item' });
+      item.innerHTML = `<span class="mono">${escapeHtml(s.id)}</span>
+        <span class="grow muted small">${escapeHtml(s.motorista || '—')} · ${escapeHtml(s.motivo_real || '—')}</span>
+        ${statusBadge(S.NO_PISO)}`;
+      list.appendChild(item);
+    });
+  }
+
+  async function gerarComprovante(container) {
+    if (!sessao.length) return;
+    const operador = Auth.current();
+    // agrupa por motorista; se vários, usa "Vários"
+    const motoristas = [...new Set(sessao.map(s => s.motorista).filter(Boolean))];
+    const motorista = motoristas.length === 1 ? motoristas[0] : (motoristas.length ? 'Vários' : '—');
+    const node = Receipts.comprovanteInsucesso({
+      pacotes: sessao.map(s => ({ id: s.id, motivo_real: s.motivo_real })),
+      motorista,
+      operador: operador ? operador.nome : '—',
+      dataHora: new Date()
+    });
+    await DB.addComprovante({
+      tipo: 'insucesso',
+      pacotes: sessao.map(s => s.id),
+      motorista,
+      operador: operador ? operador.uid : null
+    });
+    U.modal({ title: 'Comprovante de Insucesso', body: node, actions: [{ label: 'Fechar', class: 'btn-ghost' }] });
+  }
+
+  Router.register('registro', { render });
+})();

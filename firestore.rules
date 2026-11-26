@@ -1,0 +1,51 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function perfil() {
+      return get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.perfil;
+    }
+    function isSupervisor() {
+      return isSignedIn() && perfil() == 'supervisor';
+    }
+
+    // usuarios: cada um lê/cria o próprio doc; supervisor gerencia todos
+    match /usuarios/{uid} {
+      allow read: if isSignedIn();
+      // permite o próprio usuário criar seu doc no primeiro login (perfil operador)
+      allow create: if isSignedIn() && request.auth.uid == uid
+                    && request.resource.data.perfil == 'operador';
+      allow update: if isSupervisor() || (isSignedIn() && request.auth.uid == uid);
+      allow delete: if isSupervisor();
+    }
+
+    // pacotes: operador e supervisor podem ler/escrever; apenas supervisor apaga (RN-12)
+    match /pacotes/{id} {
+      allow read, create, update: if isSignedIn();
+      allow delete: if isSupervisor();
+    }
+
+    // devolucoes: idem
+    match /devolucoes/{id} {
+      allow read, create, update: if isSignedIn();
+      allow delete: if isSupervisor();
+    }
+
+    // historico: todos autenticados criam/leem; apenas supervisor apaga
+    match /historico/{id} {
+      allow read, create: if isSignedIn();
+      allow update: if isSignedIn();
+      allow delete: if isSupervisor();
+    }
+
+    // comprovantes: todos autenticados; apenas supervisor apaga
+    match /comprovantes/{id} {
+      allow read, create: if isSignedIn();
+      allow delete: if isSupervisor();
+    }
+  }
+}

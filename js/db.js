@@ -1,0 +1,185 @@
+/* ============================================================
+   db.js — camada de dados (Firestore)
+   Coleções: pacotes, devolucoes, usuarios, historico, comprovantes
+   ============================================================ */
+(function () {
+  const { db, firebase } = window.fb;
+  const { STATUS, uid, normalizeId } = window.U;
+
+  const col = {
+    pacotes: () => db.collection('pacotes'),
+    devolucoes: () => db.collection('devolucoes'),
+    usuarios: () => db.collection('usuarios'),
+    historico: () => db.collection('historico'),
+    comprovantes: () => db.collection('comprovantes')
+  };
+  const now = () => firebase.firestore.FieldValue.serverTimestamp();
+
+  // ---------- PACOTES ----------
+  async function getPacote(id) {
+    id = normalizeId(id);
+    const snap = await col.pacotes().doc(id).get();
+    return snap.exists ? { id: snap.id, ...snap.data() } : null;
+  }
+
+  async function getPacotes(ids) {
+    // Firestore 'in' limita a 10; faz em blocos
+    ids = ids.map(normalizeId).filter(Boolean);
+    const out = [];
+    for (let i = 0; i < ids.length; i += 10) {
+      const chunk = ids.slice(i, i + 10);
+      const snap = await col.pacotes().where(firebase.firestore.FieldPath.documentId(), 'in', chunk).get();
+      snap.forEach(d => out.push({ id: d.id, ...d.data() }));
+    }
+    return out;
+  }
+
+  async function listPacotes() {
+    const snap = await col.pacotes().get();
+    return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  }
+
+  // Cria/atualiza pacote com merge
+  async function upsertPacote(id, data) {
+    id = normalizeId(id);
+    await col.pacotes().doc(id).set({ ...data, atualizado_em: now() }, { merge: true });
+  }
+
+  async function deletePacote(id) {
+    await col.pacotes().doc(normalizeId(id)).delete();
+  }
+
+  // Atualiza status + registra histórico (transição auditada — RN-13)
+  async function setStatus(pacote, novoStatus, { operador, tipo = 'atualizacao_lote', detalhes = {}, extra = {} }) {
+    const statusAnterior = pacote.status || null;
+    await upsertPacote(pacote.id, { status: novoStatus, ...extra });
+    await addHistorico({
+      tipo,
+      id_pacote: pacote.id,
+      status_anterior: statusAnterior,
+      status_novo: novoStatus,
+      operador,
+      detalhes
+    });
+  }
+
+  // ---------- HISTÓRICO ----------
+  async function addHistorico(ev) {
+    const doc = {
+      tipo: ev.tipo,
+      id_pacote: ev.id_pacote || null,
+      status_anterior: ev.status_anterior || null,
+      status_novo: ev.status_novo || null,
+      operador: ev.operador || null,
+      operador_nome: ev.operador_nome || (window.Auth && Auth.current() ? Auth.current().nome : null),
+      data_hora: now(),
+      detalhes: ev.detalhes || {}
+    };
+    await col.historico().add(doc);
+  }
+
+  async function listHistorico({ tipo, desde, ate, limite = 500 } = {}) {
+    let q = col.historico().orderBy('data_hora', 'desc').limit(limite);
+    if (tipo) q = col.historico().where('tipo', '==', tipo).orderBy('data_hora', 'desc').limit(limite);
+    const snap = await q.get();
+    let rows = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    if (desde || ate) {
+      const dDesde = desde ? new Date(desde + 'T00:00:00') : null;
+      const dAte = ate ? new Date(ate + 'T23:59:59') : null;
+      rows = rows.filter(r => {
+        const dh = r.data_hora && r.data_hora.toDate ? r.data_hora.toDate() : null;
+        if (!dh) return true;
+        if (dDesde && dh < dDesde) return false;
+        if (dAte && dh > dAte) return false;
+        return true;
+      });
+    }
+    return rows;
+  }
+
+  async function deleteHistorico(id) {
+    await col.historico().doc(id).delete();
+  }
+
+  // ---------- DEVOLUÇÕES ----------
+  async function createDevolucao(data) {
+    const id = data.id || uid('DEV-');
+    await col.devolucoes().doc(id).set({
+      id,
+      status: 'aberta',
+      criada_em: now(),
+      conferida_em: null,
+      operador_criacao: data.operador_criacao || null,
+      operador_conferencia: null,
+      pacotes: data.pacotes || [],
+      pacotes_conferidos: [],
+      pacotes_faltantes: []
+    });
+    return id;
+  }
+
+  async function getDevolucao(id) {
+    const snap = await col.devolucoes().doc(id).get();
+    return snap.exists ? { id: snap.id, ...snap.data() } : null;
+  }
+
+  async function listDevolucoes(status) {
+    let snap;
+    if (status) snap = await col.devolucoes().where('status', '==', status).get();
+    else snap = await col.devolucoes().get();
+    const rows = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    rows.sort((a, b) => {
+      const ta = a.criada_em && a.criada_em.toDate ? a.criada_em.toDate().getTime() : 0;
+      const tb = b.criada_em && b.criada_em.toDate ? b.criada_em.toDate().getTime() : 0;
+      return tb - ta;
+    });
+    return rows;
+  }
+
+  async function updateDevolucao(id, data) {
+    await col.devolucoes().doc(id).set(data, { merge: true });
+  }
+
+  async function deleteDevolucao(id) {
+    await col.devolucoes().doc(id).delete();
+  }
+
+  // ---------- USUÁRIOS ----------
+  async function getUsuario(uidKey) {
+    const snap = await col.usuarios().doc(uidKey).get();
+    return snap.exists ? { uid: snap.id, ...snap.data() } : null;
+  }
+
+  async function ensureUsuario(user) {
+    // Se o doc do usuário não existe, cria como operador por padrão.
+    const ref = col.usuarios().doc(user.uid);
+    const snap = await ref.get();
+    if (!snap.exists) {
+      const novo = {
+        uid: user.uid,
+        nome: user.displayName || (user.email ? user.email.split('@')[0] : 'Usuário'),
+        email: user.email || '',
+        perfil: 'operador',
+        ativo: true
+      };
+      await ref.set(novo);
+      return novo;
+    }
+    return { uid: snap.id, ...snap.data() };
+  }
+
+  // ---------- COMPROVANTES ----------
+  async function addComprovante(data) {
+    const id = uid('CMP-');
+    await col.comprovantes().doc(id).set({ id, emitido_em: now(), ...data });
+    return id;
+  }
+
+  window.DB = {
+    STATUS, col,
+    getPacote, getPacotes, listPacotes, upsertPacote, deletePacote, setStatus,
+    addHistorico, listHistorico, deleteHistorico,
+    createDevolucao, getDevolucao, listDevolucoes, updateDevolucao, deleteDevolucao,
+    getUsuario, ensureUsuario, addComprovante
+  };
+})();

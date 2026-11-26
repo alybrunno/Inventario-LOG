@@ -73,10 +73,10 @@
   }
 
   // ---- Modal ----
-  function modal({ title, body, actions }) {
+  function modal({ title, body, actions, wide }) {
     const root = document.getElementById('modal-root');
     const overlay = el('div', { class: 'modal-overlay' });
-    const box = el('div', { class: 'modal' });
+    const box = el('div', { class: 'modal' + (wide ? ' modal-wide' : '') });
     if (title) box.appendChild(el('h3', { text: title }));
     const bodyNode = el('div');
     if (typeof body === 'string') bodyNode.innerHTML = body;

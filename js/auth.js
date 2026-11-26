@@ -16,6 +16,12 @@
   function onChange(cb) { listeners.push(cb); }
   function notify() { listeners.forEach(cb => cb(currentUser)); }
 
+  // Atualiza campos do usuário em cache (usado após o 1º login definir o nome).
+  function patchCurrent(data) {
+    if (currentUser) { currentUser = { ...currentUser, ...data }; }
+    return currentUser;
+  }
+
   async function login(email, password) {
     try {
       const cred = await auth.signInWithEmailAndPassword(email, password);
@@ -74,5 +80,5 @@
     return true;
   }
 
-  window.Auth = { init, login, logout, current, isSupervisor, isOperador, canDelete, requireDelete, onChange };
+  window.Auth = { init, login, logout, current, isSupervisor, isOperador, canDelete, requireDelete, onChange, patchCurrent };
 })();

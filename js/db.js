@@ -150,6 +150,17 @@
     return snap.exists ? { uid: snap.id, ...snap.data() } : null;
   }
 
+  async function listUsuarios() {
+    const snap = await col.usuarios().get();
+    const rows = snap.docs.map(d => ({ uid: d.id, ...d.data() }));
+    rows.sort((a, b) => String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR'));
+    return rows;
+  }
+
+  async function updateUsuario(uidKey, data) {
+    await col.usuarios().doc(uidKey).set(data, { merge: true });
+  }
+
   async function ensureUsuario(user) {
     // Se o doc do usuário não existe, cria como operador por padrão.
     const ref = col.usuarios().doc(user.uid);
@@ -161,12 +172,16 @@
       throw e;
     }
     if (!snap.exists) {
+      const nomeAuto = user.email ? user.email.split('@')[0] : 'Usuário';
       const novo = {
         uid: user.uid,
-        nome: user.displayName || (user.email ? user.email.split('@')[0] : 'Usuário'),
+        // Se não há displayName, o nome é derivado do email e marcamos
+        // nome_auto=true para pedir ao usuário o nome completo no 1º login.
+        nome: user.displayName || nomeAuto,
         email: user.email || '',
         perfil: 'operador',
-        ativo: true
+        ativo: true,
+        nome_auto: !user.displayName
       };
       try {
         await ref.set(novo);
@@ -191,6 +206,6 @@
     getPacote, getPacotes, listPacotes, upsertPacote, deletePacote, setStatus,
     addHistorico, listHistorico, deleteHistorico,
     createDevolucao, getDevolucao, listDevolucoes, updateDevolucao, deleteDevolucao,
-    getUsuario, ensureUsuario, addComprovante
+    getUsuario, listUsuarios, updateUsuario, ensureUsuario, addComprovante
   };
 })();

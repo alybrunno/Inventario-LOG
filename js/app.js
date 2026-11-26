@@ -13,6 +13,9 @@
     $('#shell').hidden = false;
     const badge = $('#user-badge');
     badge.innerHTML = `${U.escapeHtml(user.nome)} <small>(${user.perfil})</small>`;
+    // Mostra o link "Usuários" apenas para supervisores.
+    const navUsuarios = $('[data-route="usuarios"]');
+    if (navUsuarios) navUsuarios.hidden = !(user.perfil === 'supervisor');
     // oculta nada por perfil (operador pode tudo menos apagar; apagar é tratado nas telas)
     if (!window.__routerStarted) {
       Router.start();
@@ -20,6 +23,68 @@
     } else {
       Router.navigate(location.hash.slice(1) || 'dashboard');
     }
+    // Primeiro login: se o nome foi gerado automaticamente do email,
+    // pede ao usuário que informe o nome completo antes de continuar.
+    maybeAskNome(user);
+  }
+
+  // Detecta nome gerado automaticamente (igual ao email.split('@')[0]).
+  function nomeFoiAutoGerado(user) {
+    if (!user) return false;
+    if (user.nome_auto === true) return true;
+    const base = user.email ? String(user.email).split('@')[0] : '';
+    return !!base && user.nome === base;
+  }
+
+  function maybeAskNome(user) {
+    if (window.__nomePromptOpen) return;
+    if (!nomeFoiAutoGerado(user)) return;
+    if (user._perfilIncompleto) return; // sem doc confiável no Firestore; não bloqueia
+    window.__nomePromptOpen = true;
+
+    const wrap = U.el('div');
+    wrap.innerHTML = `
+      <p class="muted">Bem-vindo! Antes de continuar, informe seu nome completo.</p>
+      <label>Nome completo
+        <input type="text" id="nome-completo-input" placeholder="Ex: Maria Silva" value="${U.escapeHtml(user.nome || '')}" />
+      </label>
+      <p class="login-error" id="nome-completo-error" hidden></p>
+    `;
+
+    const m = U.modal({
+      title: 'Qual é o seu nome?',
+      body: wrap,
+      actions: [
+        {
+          label: 'Salvar', class: 'btn-primary', keepOpen: true,
+          onClick: async (close) => {
+            const input = wrap.querySelector('#nome-completo-input');
+            const errEl = wrap.querySelector('#nome-completo-error');
+            const nome = (input.value || '').trim();
+            errEl.hidden = true;
+            if (nome.length < 2) {
+              errEl.hidden = false;
+              errEl.textContent = 'Digite um nome válido (mínimo 2 caracteres).';
+              return false;
+            }
+            try {
+              await DB.updateUsuario(user.uid, { nome, nome_auto: false });
+              Auth.patchCurrent({ nome, nome_auto: false });
+              const badge = $('#user-badge');
+              if (badge) badge.innerHTML = `${U.escapeHtml(nome)} <small>(${Auth.current().perfil})</small>`;
+              window.__nomePromptOpen = false;
+              toast('Nome salvo com sucesso.', 'ok');
+              close();
+            } catch (e) {
+              console.error('[maybeAskNome] falha ao salvar nome:', e && e.code, e);
+              errEl.hidden = false;
+              errEl.textContent = 'Erro ao salvar: ' + (e.code || e.message || e);
+              return false;
+            }
+          }
+        }
+      ]
+    });
   }
 
   // Login form

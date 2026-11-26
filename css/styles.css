@@ -151,6 +151,7 @@ table { width: 100%; border-collapse: collapse; font-size: .85rem; }
 th, td { text-align: left; padding: .55rem .6rem; border-bottom: 1px solid var(--c-border); white-space: nowrap; }
 th { background: #f0f3f8; font-size: .78rem; text-transform: uppercase; letter-spacing: .3px; color: #4a5566; }
 tbody tr:hover { background: #f7f9fc; }
+td.row-actions { display: flex; gap: .4rem; flex-wrap: wrap; }
 
 /* ---------- Status badges ---------- */
 .badge {

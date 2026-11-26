@@ -36,9 +36,12 @@
     const topMotorista = topEntry(porMotorista);
     const topCidade = topEntry(porCidade);
 
-    const total = pacotes.length;
+    // Total NÃO contabiliza Entregue nem Resolvido (RN: só pacotes não finalizados por entrega/resolução).
+    // Inclui: Em Rota + Com Driver + No Piso + Aguardando Devolução + 2ª Tentativa + Devolvido.
+    const naoFinalizados = pacotes.filter(p => p.status !== U.STATUS.ENTREGUE && p.status !== U.STATUS.RESOLVIDO);
+    const total = naoFinalizados.length;
     const totalAtivos = ativos.length;
-    const finalizados = counts[U.STATUS.DEVOLVIDO] + counts[U.STATUS.ENTREGUE] + counts[U.STATUS.RESOLVIDO];
+    const finalizados = counts[U.STATUS.ENTREGUE] + counts[U.STATUS.RESOLVIDO];
 
     container.innerHTML = `
       <h2 class="page-title">Dashboard</h2>
@@ -102,7 +105,7 @@
 
     switch (filter) {
       case 'total':
-        list = allPacotes.slice();
+        list = allPacotes.filter(p => p.status !== U.STATUS.ENTREGUE && p.status !== U.STATUS.RESOLVIDO);
         title = 'Total de pacotes';
         break;
       case 'ativos':
@@ -110,7 +113,7 @@
         title = 'Ativos (em aberto)';
         break;
       case 'finalizados':
-        list = allPacotes.filter(p => FINALIZADOS.includes(p.status));
+        list = allPacotes.filter(p => p.status === U.STATUS.ENTREGUE || p.status === U.STATUS.RESOLVIDO);
         title = 'Finalizados';
         break;
       case 'status':
@@ -167,11 +170,13 @@
         <td>${statusBadge(p.status)}</td>
       </tr>`).join('');
 
+    const headers = ['ID Pacote', 'Motorista', 'Transportadora', 'Cidade', 'Data Rota', 'Status'];
+
     const body = el('div');
     body.innerHTML = `
       <p class="muted small" style="margin:.2rem 0 .8rem">${sorted.length} pacote(s)</p>
       <div class="table-wrap">
-        <table>
+        <table class="export-table">
           <thead><tr>
             <th>ID Pacote</th><th>Motorista</th><th>Transportadora</th>
             <th>Cidade</th><th>Data Rota</th><th>Status</th>
@@ -180,7 +185,117 @@
         </table>
       </div>`;
 
-    modal({ title, body, actions: [{ label: 'Fechar', class: 'btn-ghost' }], wide: true });
+    const table = body.querySelector('.export-table');
+    const fileBase = sanitizeFilename(title) + '_' + Date.now();
+
+    modal({
+      title,
+      body,
+      wide: true,
+      actions: [
+        { label: '📄 CSV', class: 'btn-ghost', keepOpen: true, onClick: () => { exportCsv(headers, sorted, fileBase); return false; } },
+        { label: '📑 PDF', class: 'btn-ghost', keepOpen: true, onClick: () => { exportPdf(title, headers, sorted, fileBase); return false; } },
+        { label: '🖼 Imagem', class: 'btn-ghost', keepOpen: true, onClick: () => { exportImage(table, fileBase); return false; } },
+        { label: 'Fechar', class: 'btn-ghost' }
+      ]
+    });
+  }
+
+  // ---------------- Exportação ----------------
+  function sanitizeFilename(s) {
+    return String(s || 'lista')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').toLowerCase() || 'lista';
+  }
+
+  function rowValues(p) {
+    return [
+      p.id || '',
+      p.motorista || '',
+      p.transportadora || '',
+      p.cidade || '',
+      fmtDate(p.data_rota),
+      p.status || ''
+    ];
+  }
+
+  function exportCsv(headers, list, fileBase) {
+    const esc = (v) => {
+      const s = String(v == null ? '' : v);
+      return /[;"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    };
+    const lines = [headers.map(esc).join(';')];
+    list.forEach(p => lines.push(rowValues(p).map(esc).join(';')));
+    const content = '\uFEFF' + lines.join('\r\n');
+    const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
+    downloadBlob(blob, fileBase + '.csv');
+    U.toast('CSV exportado.', 'ok');
+  }
+
+  function exportPdf(title, headers, list, fileBase) {
+    const jsPDFns = window.jspdf;
+    if (!jsPDFns || !jsPDFns.jsPDF) { U.toast('jsPDF não carregou (sem internet?).', 'error'); return; }
+    const doc = new jsPDFns.jsPDF({ unit: 'pt', format: 'a4', orientation: 'landscape' });
+    const M = 40; let y = M;
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.setTextColor(0);
+    doc.text(String(title), M, y + 4); y += 16;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(90);
+    doc.text(list.length + ' pacote(s)', M, y + 6); y += 20;
+    doc.setTextColor(0);
+
+    const pageH = doc.internal.pageSize.getHeight();
+    const colW = [120, 110, 110, 110, 70, 130];
+    const colX = [M];
+    for (let i = 1; i < colW.length; i++) colX[i] = colX[i - 1] + colW[i - 1];
+    const tableW = colW.reduce((a, b) => a + b, 0);
+
+    const drawHeader = () => {
+      doc.setFillColor(238, 242, 248); doc.rect(M, y - 11, tableW, 18, 'F');
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(9);
+      headers.forEach((h, i) => doc.text(h, colX[i] + 3, y + 1));
+      doc.setFont('helvetica', 'normal'); y += 18;
+    };
+    drawHeader();
+
+    doc.setFontSize(8);
+    list.forEach(p => {
+      if (y > pageH - M) { doc.addPage(); y = M; drawHeader(); doc.setFontSize(8); }
+      const cells = rowValues(p);
+      let maxLines = 1;
+      const wrapped = cells.map((c, i) => {
+        const lines = doc.splitTextToSize(String(c), colW[i] - 6);
+        maxLines = Math.max(maxLines, lines.length);
+        return lines;
+      });
+      wrapped.forEach((lines, i) => doc.text(lines, colX[i] + 3, y));
+      const rowH = maxLines * 10 + 4;
+      doc.setDrawColor(210); doc.line(M, y + rowH - 9, M + tableW, y + rowH - 9);
+      y += rowH;
+    });
+
+    doc.save(fileBase + '.pdf');
+    U.toast('PDF exportado.', 'ok');
+  }
+
+  function exportImage(table, fileBase) {
+    if (typeof window.html2canvas !== 'function') {
+      U.toast('html2canvas não carregou (sem internet?).', 'error');
+      return;
+    }
+    html2canvas(table, { backgroundColor: '#ffffff', scale: 2 }).then(canvas => {
+      canvas.toBlob(blob => {
+        if (!blob) { U.toast('Falha ao gerar imagem.', 'error'); return; }
+        downloadBlob(blob, fileBase + '.png');
+        U.toast('Imagem exportada.', 'ok');
+      });
+    }).catch(() => U.toast('Falha ao gerar imagem.', 'error'));
+  }
+
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = el('a', { href: url, download: filename });
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function topEntry(obj) {

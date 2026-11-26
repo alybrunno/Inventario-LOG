@@ -153,7 +153,13 @@
   async function ensureUsuario(user) {
     // Se o doc do usuário não existe, cria como operador por padrão.
     const ref = col.usuarios().doc(user.uid);
-    const snap = await ref.get();
+    let snap;
+    try {
+      snap = await ref.get();
+    } catch (e) {
+      console.error('[DB.ensureUsuario] falha ao LER usuarios/' + user.uid + ' (verifique firestore.rules):', e && e.code, e);
+      throw e;
+    }
     if (!snap.exists) {
       const novo = {
         uid: user.uid,
@@ -162,7 +168,12 @@
         perfil: 'operador',
         ativo: true
       };
-      await ref.set(novo);
+      try {
+        await ref.set(novo);
+      } catch (e) {
+        console.error('[DB.ensureUsuario] falha ao CRIAR usuarios/' + user.uid + ' (verifique firestore.rules):', e && e.code, e);
+        throw e;
+      }
       return novo;
     }
     return { uid: snap.id, ...snap.data() };

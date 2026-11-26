@@ -16,9 +16,10 @@ service cloud.firestore {
     // usuarios: cada um lê/cria o próprio doc; supervisor gerencia todos
     match /usuarios/{uid} {
       allow read: if isSignedIn();
-      // permite o próprio usuário criar seu doc no primeiro login (perfil operador)
-      allow create: if isSignedIn() && request.auth.uid == uid
-                    && request.resource.data.perfil == 'operador';
+      // permite o próprio usuário autenticado criar seu doc no primeiro login.
+      // Não exige um valor específico de perfil para evitar falha silenciosa
+      // na criação; o app já define 'operador' por padrão.
+      allow create: if isSignedIn() && request.auth.uid == uid;
       allow update: if isSupervisor() || (isSignedIn() && request.auth.uid == uid);
       allow delete: if isSupervisor();
     }

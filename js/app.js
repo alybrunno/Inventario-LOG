@@ -36,10 +36,13 @@
       await Auth.login(email, pass);
       // onChange cuidará da transição
     } catch (err) {
+      // Mostra QUALQUER erro ao usuário, não só os mapeados.
+      console.error('[login] erro ao entrar:', err && err.code, err);
       errEl.hidden = false;
       errEl.textContent = traduzErro(err);
+    } finally {
+      btn.disabled = false; btn.textContent = 'Entrar';
     }
-    btn.disabled = false; btn.textContent = 'Entrar';
   });
 
   function traduzErro(err) {
@@ -51,9 +54,14 @@
       'auth/wrong-password': 'Senha incorreta.',
       'auth/invalid-credential': 'Credenciais inválidas.',
       'auth/too-many-requests': 'Muitas tentativas. Tente mais tarde.',
-      'auth/network-request-failed': 'Falha de rede.'
+      'auth/network-request-failed': 'Falha de rede. Verifique sua conexão.',
+      'auth/operation-not-allowed': 'Login por email/senha não habilitado no Firebase.',
+      'auth/configuration-not-found': 'Configuração de autenticação não encontrada (verifique o provedor no Firebase).'
     };
-    return map[code] || ('Erro ao entrar: ' + (err.message || code || err));
+    if (map[code]) return map[code];
+    // Fallback: mostra código e mensagem reais para qualquer erro não mapeado.
+    const msg = (err && (err.message || err.toString())) || '';
+    return 'Erro ao entrar' + (code ? ' [' + code + ']' : '') + (msg ? ': ' + msg : '.');
   }
 
   // Logout

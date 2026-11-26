@@ -17,8 +17,13 @@
   function notify() { listeners.forEach(cb => cb(currentUser)); }
 
   async function login(email, password) {
-    const cred = await auth.signInWithEmailAndPassword(email, password);
-    return cred.user;
+    try {
+      const cred = await auth.signInWithEmailAndPassword(email, password);
+      return cred.user;
+    } catch (e) {
+      console.error('[Auth.login] falha no signInWithEmailAndPassword:', e && e.code, e);
+      throw e;
+    }
   }
 
   async function logout() {
@@ -32,15 +37,25 @@
       if (user) {
         try {
           currentUser = await window.DB.ensureUsuario(user);
-          if (currentUser.ativo === false) {
+          if (currentUser && currentUser.ativo === false) {
             toast('Usuário inativo. Contate o supervisor.', 'error');
             await logout();
             currentUser = null;
           }
         } catch (e) {
-          console.error(e);
-          toast('Erro ao carregar perfil: ' + (e.message || e), 'error');
-          currentUser = null;
+          // Falha ao criar/ler o doc em "usuarios" (ex.: regras do Firestore).
+          // NÃO impede o login: usa um perfil mínimo (operador) para que o
+          // usuário autenticado consiga entrar no app mesmo assim.
+          console.error('[Auth.init] ensureUsuario falhou; usando perfil mínimo (operador):', e && e.code, e);
+          toast('Aviso: não foi possível carregar seu perfil (' + (e.code || e.message || e) + '). Entrando como operador.', 'warn', 6000);
+          currentUser = {
+            uid: user.uid,
+            nome: user.displayName || (user.email ? user.email.split('@')[0] : 'Usuário'),
+            email: user.email || '',
+            perfil: 'operador',
+            ativo: true,
+            _perfilIncompleto: true
+          };
         }
       } else {
         currentUser = null;

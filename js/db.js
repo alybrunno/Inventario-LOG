@@ -49,6 +49,38 @@
     await col.pacotes().doc(normalizeId(id)).delete();
   }
 
+  // Apaga em lote por lista de ids (chunks de 450 — limite de batch do Firestore é 500).
+  async function deletePacotesByIds(ids) {
+    ids = (ids || []).map(normalizeId).filter(Boolean);
+    let apagados = 0;
+    for (let i = 0; i < ids.length; i += 450) {
+      const chunk = ids.slice(i, i + 450);
+      const batch = db.batch();
+      chunk.forEach(id => batch.delete(col.pacotes().doc(id)));
+      await batch.commit();
+      apagados += chunk.length;
+    }
+    return apagados;
+  }
+
+  // Apaga todos os documentos de uma coleção (em lotes).
+  async function clearCollection(name) {
+    const ref = col[name] ? col[name]() : db.collection(name);
+    let apagados = 0;
+    // Busca em páginas para não carregar tudo de uma vez.
+    // eslint-disable-next-line no-constant-condition
+    while (true) {
+      const snap = await ref.limit(450).get();
+      if (snap.empty) break;
+      const batch = db.batch();
+      snap.docs.forEach(d => batch.delete(d.ref));
+      await batch.commit();
+      apagados += snap.size;
+      if (snap.size < 450) break;
+    }
+    return apagados;
+  }
+
   // Atualiza status + registra histórico (transição auditada — RN-13)
   async function setStatus(pacote, novoStatus, { operador, tipo = 'atualizacao_lote', detalhes = {}, extra = {} }) {
     const statusAnterior = pacote.status || null;
@@ -203,7 +235,7 @@
 
   window.DB = {
     STATUS, col,
-    getPacote, getPacotes, listPacotes, upsertPacote, deletePacote, setStatus,
+    getPacote, getPacotes, listPacotes, upsertPacote, deletePacote, deletePacotesByIds, clearCollection, setStatus,
     addHistorico, listHistorico, deleteHistorico,
     createDevolucao, getDevolucao, listDevolucoes, updateDevolucao, deleteDevolucao,
     getUsuario, listUsuarios, updateUsuario, ensureUsuario, addComprovante

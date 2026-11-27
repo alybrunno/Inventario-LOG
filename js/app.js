@@ -13,9 +13,12 @@
     $('#shell').hidden = false;
     const badge = $('#user-badge');
     badge.innerHTML = `${U.escapeHtml(user.nome)} <small>(${user.perfil})</small>`;
-    // Mostra o link "Usuários" apenas para supervisores.
+    // Mostra os links "Usuários" e "Gerenciamento" apenas para supervisores.
+    const isSup = user.perfil === 'supervisor';
     const navUsuarios = $('[data-route="usuarios"]');
-    if (navUsuarios) navUsuarios.hidden = !(user.perfil === 'supervisor');
+    if (navUsuarios) navUsuarios.hidden = !isSup;
+    const navGerenciamento = $('[data-route="gerenciamento"]');
+    if (navGerenciamento) navGerenciamento.hidden = !isSup;
     // oculta nada por perfil (operador pode tudo menos apagar; apagar é tratado nas telas)
     if (!window.__routerStarted) {
       Router.start();

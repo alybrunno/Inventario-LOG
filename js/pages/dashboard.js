@@ -4,6 +4,9 @@
 (function () {
   const { el, statusBadge, STATUS_ORDER, FINALIZADOS, daysBetween, fmtDate, escapeHtml, modal } = window.U;
 
+  // Pacotes pendentes que precisam de atenção (card "Total de pacotes").
+  const PENDENTES_TOTAL = [U.STATUS.EM_ROTA, U.STATUS.COM_DRIVER, U.STATUS.NO_PISO];
+
   let allPacotes = [];
 
   async function render(container) {
@@ -36,10 +39,11 @@
     const topMotorista = topEntry(porMotorista);
     const topCidade = topEntry(porCidade);
 
-    // Total NÃO contabiliza Entregue nem Resolvido (RN: só pacotes não finalizados por entrega/resolução).
-    // Inclui: Em Rota + Com Driver + No Piso + Aguardando Devolução + 2ª Tentativa + Devolvido.
-    const naoFinalizados = pacotes.filter(p => p.status !== U.STATUS.ENTREGUE && p.status !== U.STATUS.RESOLVIDO);
-    const total = naoFinalizados.length;
+    // Total = apenas pacotes PENDENTES que precisam de atenção:
+    // Em Rota + Pacote Com Driver + Pacote No Piso.
+    // NÃO inclui: Entregue, Resolvido, Devolvido, Aguardando Devolução nem 2ª Tentativa.
+    const pendentes = pacotes.filter(p => PENDENTES_TOTAL.includes(p.status));
+    const total = pendentes.length;
     const totalAtivos = ativos.length;
     const finalizados = counts[U.STATUS.ENTREGUE] + counts[U.STATUS.RESOLVIDO];
 
@@ -105,7 +109,7 @@
 
     switch (filter) {
       case 'total':
-        list = allPacotes.filter(p => p.status !== U.STATUS.ENTREGUE && p.status !== U.STATUS.RESOLVIDO);
+        list = allPacotes.filter(p => PENDENTES_TOTAL.includes(p.status));
         title = 'Total de pacotes';
         break;
       case 'ativos':

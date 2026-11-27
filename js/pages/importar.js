@@ -2,13 +2,14 @@
    pages/importar.js — Fluxo 1: Importação de insucessos (CSV)
    ============================================================ */
 (function () {
-  const { el, $, toast, parseCSV, extractCity, statusBadge, escapeHtml, todayISO, fmtDate } = window.U;
+  const { el, $, toast, parseCSV, extractCity, statusBadge, escapeHtml, todayISO, fmtDate, normalizeId } = window.U;
   const S = window.U.STATUS;
 
-  let parsedRows = [];   // linhas do CSV
-  let preview = [];      // [{ id, statusCsv, novoStatus, cidade, jaBipado }]
-
   async function render(container) {
+    let parsedRows = [];
+    let preview = [];
+    let generation = 0;
+    let processing = false;
     container.innerHTML = `
       <h2 class="page-title">Importar Insucessos (CSV)</h2>
       <div class="card">
@@ -20,7 +21,7 @@
             <input type="date" id="imp-data" value="${todayISO()}" />
           </label>
           <label>TRANSPORTADORA
-            <input type="text" id="imp-transp" placeholder="Nome da transportadora" />
+            <select id="imp-transp"><option value="">Selecione</option><option value="LOG SERVIÇOS">LOG SERVIÇOS</option><option value="MELI EXTRA">MELI EXTRA</option></select>
           </label>
         </div>
         <div class="btn-row">
@@ -31,153 +32,125 @@
       </div>
       <div class="card" id="imp-preview-card" hidden>
         <h3>Prévia <span class="pill-count" id="imp-count">0</span></h3>
+        <div id="imp-summary"></div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>PACOTE</th><th>STATUS CSV</th><th>→ NOVO STATUS</th><th>CIDADE</th><th>MOTORISTA</th></tr></thead>
+            <thead><tr><th>PACOTE</th><th>STATUS CSV</th><th>→ NOVO STATUS</th><th>CIDADE</th><th>MOTORISTA</th><th>MOTIVO SISTEMÁTICO (CSV)</th><th>MOTIVO REAL</th><th>TENTATIVA DE REVERSÃO</th></tr></thead>
             <tbody id="imp-preview-body"></tbody>
           </table>
         </div>
-        <p class="muted small">* Pacotes já bipados fisicamente permanecem "Pacote No Piso" (não regridem).</p>
-      </div>
-    `;
+        <p class="muted small">Tentativa: entrega, contato ou comprovação efetivamente realizados; não significa nova entrega. Pacotes já bipados mantêm seu status atual. Campos não alterados preservam os dados operacionais existentes.</p>
+      </div>`;
 
     const fileInput = $('#imp-file', container);
+    const dateInput = $('#imp-data', container);
+    const carrierInput = $('#imp-transp', container);
     const previewBtn = $('#imp-preview-btn', container);
     const confirmBtn = $('#imp-confirm-btn', container);
+    const previewCard = $('#imp-preview-card', container);
+
+    function updateSummary() {
+      const operador = Auth.current();
+      $('#imp-summary', container).innerHTML = `<p><b>Operador:</b> ${escapeHtml(operador ? operador.nome : '—')} (UID: ${escapeHtml(operador ? operador.uid : '—')}) · <b>Data da rota:</b> ${escapeHtml(fmtDate(dateInput.value))} · <b>Transportadora:</b> ${escapeHtml(carrierInput.value || 'Não selecionada')} · <b>Importação:</b> data e hora serão registradas ao processar.</p>`;
+    }
+    dateInput.addEventListener('change', updateSummary);
+    carrierInput.addEventListener('change', updateSummary);
 
     fileInput.addEventListener('change', async () => {
+      const current = ++generation;
+      parsedRows = []; preview = [];
+      previewBtn.disabled = true; confirmBtn.disabled = true; previewCard.hidden = true;
       const file = fileInput.files[0];
       if (!file) return;
-      const text = await file.text();
-      const { header, rows } = parseCSV(text, ';');
-      if (!header.includes('PACOTE')) {
-        toast('CSV inválido: coluna PACOTE não encontrada.', 'error');
-        parsedRows = []; previewBtn.disabled = true; return;
+      try {
+        const text = await file.text();
+        if (current !== generation) return;
+        const { header, rows } = parseCSV(text, ';');
+        if (!header.includes('PACOTE')) { toast('CSV inválido: coluna PACOTE não encontrada.', 'error'); return; }
+        const validRows = rows.filter(r => normalizeId(r.PACOTE));
+        const ids = validRows.map(r => normalizeId(r.PACOTE));
+        if (new Set(ids).size !== ids.length) { toast('CSV contém pacotes duplicados. Corrija o arquivo antes de importar.', 'error'); return; }
+        parsedRows = validRows;
+        toast(`${parsedRows.length} linhas lidas.`, 'ok');
+        previewBtn.disabled = parsedRows.length === 0;
+      } catch (e) {
+        if (current === generation) toast('Erro ao ler CSV: ' + (e.message || e), 'error');
       }
-      parsedRows = rows.filter(r => (r.PACOTE || '').trim());
-      toast(`${parsedRows.length} linhas lidas.`, 'ok');
-      previewBtn.disabled = parsedRows.length === 0;
-      confirmBtn.disabled = true;
-      $('#imp-preview-card', container).hidden = true;
     });
 
     previewBtn.addEventListener('click', async () => {
-      await buildPreview(container);
-      confirmBtn.disabled = preview.length === 0;
+      const current = ++generation;
+      preview = []; confirmBtn.disabled = true; previewCard.hidden = true; previewBtn.disabled = true;
+      try {
+        const rows = parsedRows;
+        const existentes = await DB.getPacotes(rows.map(r => normalizeId(r.PACOTE)));
+        if (current !== generation) return;
+        const mapEx = new Map(existentes.map(p => [p.id, p]));
+        preview = rows.map(r => {
+          const id = normalizeId(r.PACOTE);
+          const statusCsv = (r.STATUS || '').trim().toUpperCase();
+          const existente = mapEx.get(id);
+          const jaBipado = existente && existente.bipado_fisicamente === true;
+          const novoStatus = jaBipado ? (existente.status || S.NO_PISO) :
+            statusCsv === 'PENDENTE' ? S.EM_ROTA : statusCsv === 'INSUCESSO' ? S.COM_DRIVER : (existente && existente.status || S.COM_DRIVER);
+          return { id, statusCsv, novoStatus, cidade: extractCity(r.ENDERECO), motorista: r.MOTORISTA || '', motivoSistematico: r.MOTIVO || '', motivoReal: existente && existente.motivo_real || '', reversao: existente && existente.tentativa_reversao === true ? 'sim' : existente && existente.tentativa_reversao === false ? 'nao' : '', motivoAlterado: false, reversaoAlterada: false, jaBipado, row: r };
+        });
+        const body = $('#imp-preview-body', container);
+        body.innerHTML = '';
+        preview.forEach(p => {
+          const tr = el('tr');
+          tr.innerHTML = `<td class="mono">${escapeHtml(p.id)}</td><td>${escapeHtml(p.statusCsv || '—')}</td><td>${statusBadge(p.novoStatus)}${p.jaBipado ? ' *' : ''}</td><td>${escapeHtml(p.cidade || '—')}</td><td>${escapeHtml(p.motorista || '—')}</td><td>${escapeHtml(p.motivoSistematico || '—')}</td><td><input type="text" aria-label="Motivo real do pacote ${escapeHtml(p.id)}" value="${escapeHtml(p.motivoReal)}" /></td><td><select aria-label="Tentativa de reversão do pacote ${escapeHtml(p.id)}"><option value="">Não informado</option><option value="sim">Sim</option><option value="nao">Não</option></select></td>`;
+          const motivo = $('input', tr);
+          const reversao = $('select', tr);
+          reversao.value = p.reversao;
+          motivo.addEventListener('input', () => { p.motivoReal = motivo.value; p.motivoAlterado = true; });
+          reversao.addEventListener('change', () => { p.reversao = reversao.value; p.reversaoAlterada = true; });
+          body.appendChild(tr);
+        });
+        $('#imp-count', container).textContent = preview.length;
+        updateSummary(); previewCard.hidden = false; confirmBtn.disabled = preview.length === 0;
+      } catch (e) {
+        if (current === generation) toast('Erro ao gerar prévia: ' + (e.message || e), 'error');
+      } finally {
+        if (current === generation) previewBtn.disabled = parsedRows.length === 0;
+      }
     });
 
     confirmBtn.addEventListener('click', async () => {
-      const dataRota = $('#imp-data', container).value;
-      const transp = $('#imp-transp', container).value.trim();
+      if (processing || !preview.length) return;
+      const dataRota = dateInput.value;
+      const transportadora = carrierInput.value;
+      const operador = Auth.current();
       if (!dataRota) { toast('Informe a DATA_ROTA.', 'warn'); return; }
-      confirmBtn.disabled = true; confirmBtn.innerHTML = '<span class="spinner"></span> Processando...';
+      if (!['LOG SERVIÇOS', 'MELI EXTRA'].includes(transportadora)) { toast('Selecione a transportadora.', 'warn'); return; }
+      if (!operador || !operador.uid || !operador.nome || operador.nome_auto || operador._perfilIncompleto) { toast('É necessário carregar o nome real do operador autenticado.', 'warn'); return; }
+      processing = true; confirmBtn.disabled = true; previewBtn.disabled = true;
+      fileInput.disabled = true; dateInput.disabled = true; carrierInput.disabled = true;
+      previewCard.querySelectorAll('input, select').forEach(control => { control.disabled = true; });
+      confirmBtn.textContent = 'Processando...';
       try {
-        await processImport(dataRota, transp);
+        let criados = 0, atualizados = 0, mantidos = 0;
+        for (const p of preview) {
+          const r = p.row;
+          const dados = { id_pacote: p.id, rota: r.ROTA || '', motivo_sistematico: p.motivoSistematico, motorista: p.motorista, endereco: r.ENDERECO || '', cidade: p.cidade, status_csv: p.statusCsv, data_rota: dataRota, transportadora, operador_importacao: operador.uid, operador_importacao_nome: operador.nome };
+          const resultado = await DB.importarPacote(p.id, dados, p.statusCsv, { motivoReal: p.motivoAlterado, motivo_real: p.motivoReal.trim(), reversao: p.reversaoAlterada, tentativa_reversao: p.reversao === 'sim' ? true : p.reversao === 'nao' ? false : null });
+          if (resultado === 'criado') criados++;
+          else if (resultado === 'mantido') mantidos++;
+          else atualizados++;
+        }
+        await DB.addHistorico({ tipo: 'importacao_sistematica', operador: operador.uid, operador_nome: operador.nome, detalhes: { total: preview.length, criados, atualizados, mantidos, data_rota: dataRota, transportadora } });
+        toast(`Importado: ${criados} novos, ${atualizados} atualizados, ${mantidos} mantidos.`, 'ok', 5000);
+        preview = []; parsedRows = [];
+        Router.navigate('importar');
       } catch (e) {
         console.error(e); toast('Erro: ' + (e.message || e), 'error');
+      } finally {
+        processing = false; confirmBtn.disabled = preview.length === 0; previewBtn.disabled = parsedRows.length === 0;
+        fileInput.disabled = false; dateInput.disabled = false; carrierInput.disabled = false;
+        previewCard.querySelectorAll('input, select').forEach(control => { control.disabled = false; });
+        confirmBtn.textContent = 'Processar importação';
       }
-      confirmBtn.disabled = false; confirmBtn.textContent = 'Processar importação';
     });
-  }
-
-  async function buildPreview(container) {
-    const ids = parsedRows.map(r => (r.PACOTE || '').trim());
-    const existentes = await DB.getPacotes(ids);
-    const mapEx = {};
-    existentes.forEach(p => mapEx[p.id] = p);
-
-    preview = parsedRows.map(r => {
-      const id = (r.PACOTE || '').trim();
-      const statusCsv = (r.STATUS || '').trim().toUpperCase();
-      const ex = mapEx[id];
-      const jaBipado = ex && ex.bipado_fisicamente === true;
-      let novoStatus;
-      if (jaBipado) {
-        novoStatus = ex.status || S.NO_PISO; // RN-02: não regride; mantém status atual (>= No Piso)
-        if (!ex.status) novoStatus = S.NO_PISO;
-      } else if (statusCsv === 'PENDENTE') {
-        novoStatus = S.EM_ROTA;
-      } else if (statusCsv === 'INSUCESSO') {
-        novoStatus = S.COM_DRIVER;
-      } else {
-        novoStatus = ex ? (ex.status || S.COM_DRIVER) : S.COM_DRIVER;
-      }
-      return {
-        id, statusCsv: statusCsv || '—', novoStatus,
-        cidade: extractCity(r.ENDERECO), motorista: r.MOTORISTA || '', jaBipado,
-        row: r, existente: ex
-      };
-    });
-
-    const body = $('#imp-preview-body', container);
-    body.innerHTML = '';
-    preview.slice(0, 300).forEach(p => {
-      const tr = el('tr');
-      tr.innerHTML = `
-        <td class="mono">${escapeHtml(p.id)}</td>
-        <td>${escapeHtml(p.statusCsv)}</td>
-        <td>${statusBadge(p.novoStatus)}${p.jaBipado ? ' *' : ''}</td>
-        <td>${escapeHtml(p.cidade || '—')}</td>
-        <td>${escapeHtml(p.motorista || '—')}</td>`;
-      body.appendChild(tr);
-    });
-    $('#imp-count', container).textContent = preview.length;
-    $('#imp-preview-card', container).hidden = false;
-    if (preview.length > 300) toast('Mostrando 300 de ' + preview.length + ' na prévia.', 'warn');
-  }
-
-  async function processImport(dataRota, transportadora) {
-    let criados = 0, atualizados = 0, mantidos = 0;
-    const operador = Auth.current();
-    const opRef = operador ? operador.uid : null;
-
-    // processa em blocos para não travar a UI (RNF-07)
-    for (let i = 0; i < preview.length; i++) {
-      const p = preview[i];
-      const r = p.row;
-      const ex = p.existente;
-
-      const base = {
-        id_pacote: p.id,
-        rota: r.ROTA || (ex ? ex.rota : ''),
-        motivo_sistematico: r.MOTIVO || (ex ? ex.motivo_sistematico : ''),
-        motorista: r.MOTORISTA || (ex ? ex.motorista : ''),
-        endereco: r.ENDERECO || (ex ? ex.endereco : ''),
-        cidade: p.cidade || (ex ? ex.cidade : ''),
-        status_csv: p.statusCsv,
-        data_rota: dataRota,
-        transportadora: transportadora || (ex ? ex.transportadora : '')
-      };
-
-      if (!ex) {
-        base.status = p.novoStatus;
-        base.bipado_fisicamente = false;
-        base.criado_em = fb.firebase.firestore.FieldValue.serverTimestamp();
-        await DB.upsertPacote(p.id, base);
-        criados++;
-      } else if (p.jaBipado) {
-        // RN-02: não regride status; só atualiza dados informativos
-        delete base.status;
-        await DB.upsertPacote(p.id, base);
-        mantidos++;
-      } else {
-        base.status = p.novoStatus;
-        await DB.upsertPacote(p.id, base);
-        atualizados++;
-      }
-
-      if (i % 25 === 0) await new Promise(r => setTimeout(r, 0)); // cede o thread
-    }
-
-    await DB.addHistorico({
-      tipo: 'importacao_sistematica',
-      operador: opRef,
-      detalhes: { total: preview.length, criados, atualizados, mantidos, data_rota: dataRota, transportadora }
-    });
-
-    toast(`Importado: ${criados} novos, ${atualizados} atualizados, ${mantidos} mantidos.`, 'ok', 5000);
-    parsedRows = []; preview = [];
-    Router.navigate('importar');
   }
 
   Router.register('importar', { render });

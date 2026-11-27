@@ -45,6 +45,33 @@
     await col.pacotes().doc(id).set({ ...data, atualizado_em: now() }, { merge: true });
   }
 
+  async function importarPacote(id, dados, statusCsv, alteracoes) {
+    const ref = col.pacotes().doc(normalizeId(id));
+    return db.runTransaction(async transaction => {
+      const snap = await transaction.get(ref);
+      const existente = snap.exists ? snap.data() : null;
+      const dadosImportacao = { ...dados, atualizado_em: now(), importado_em: now() };
+      if (existente) {
+        if (existente.motorista) delete dadosImportacao.motorista;
+        ['rota', 'motivo_sistematico', 'motorista', 'endereco', 'cidade'].forEach(campo => {
+          if (!dadosImportacao[campo]) delete dadosImportacao[campo];
+        });
+      }
+      if (alteracoes.motivoReal) dadosImportacao.motivo_real = alteracoes.motivo_real;
+      if (alteracoes.reversao) dadosImportacao.tentativa_reversao = alteracoes.tentativa_reversao;
+      if (!existente) {
+        dadosImportacao.status = statusCsv === 'PENDENTE' ? STATUS.EM_ROTA : STATUS.COM_DRIVER;
+        dadosImportacao.bipado_fisicamente = false;
+        dadosImportacao.criado_em = now();
+      } else if (!existente.bipado_fisicamente) {
+        if (statusCsv === 'PENDENTE') dadosImportacao.status = STATUS.EM_ROTA;
+        else if (statusCsv === 'INSUCESSO') dadosImportacao.status = STATUS.COM_DRIVER;
+      }
+      transaction.set(ref, dadosImportacao, { merge: true });
+      return !existente ? 'criado' : (existente.bipado_fisicamente ? 'mantido' : 'atualizado');
+    });
+  }
+
   async function deletePacote(id) {
     await col.pacotes().doc(normalizeId(id)).delete();
   }
@@ -249,7 +276,7 @@
 
   window.DB = {
     STATUS, col,
-    getPacote, getPacotes, listPacotes, upsertPacote, deletePacote, deletePacotesByIds, clearCollection, setStatus,
+    getPacote, getPacotes, listPacotes, upsertPacote, importarPacote, deletePacote, deletePacotesByIds, clearCollection, setStatus,
     addHistorico, listHistorico, deleteHistorico, deleteHistoricoByIds,
     createDevolucao, getDevolucao, listDevolucoes, updateDevolucao, deleteDevolucao,
     getUsuario, listUsuarios, updateUsuario, ensureUsuario, addComprovante

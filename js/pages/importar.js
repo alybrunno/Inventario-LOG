@@ -35,7 +35,7 @@
         <div id="imp-summary"></div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>PACOTE</th><th>STATUS CSV</th><th>→ NOVO STATUS</th><th>CIDADE</th><th>MOTORISTA</th><th>MOTIVO SISTEMÁTICO (CSV)</th><th>MOTIVO REAL</th><th>TENTATIVA DE REVERSÃO</th></tr></thead>
+            <thead><tr><th>PACOTE</th><th>STATUS CSV</th><th>→ NOVO STATUS</th><th>CIDADE</th><th>MOTORISTA</th><th>MOTIVO SISTEMÁTICO (CSV)</th><th>MOTIVO REAL</th><th>TENTATIVA DE REVERSÃO</th><th>ESTADO ATUAL</th></tr></thead>
             <tbody id="imp-preview-body"></tbody>
           </table>
         </div>
@@ -83,7 +83,7 @@
       preview = []; confirmBtn.disabled = true; previewCard.hidden = true; previewBtn.disabled = true;
       try {
         const rows = parsedRows;
-        const existentes = await DB.getPacotes(rows.map(r => normalizeId(r.PACOTE)));
+        const existentes = await U.enriquecerPacotes(await DB.getPacotes(rows.map(r => normalizeId(r.PACOTE))));
         if (current !== generation) return;
         const mapEx = new Map(existentes.map(p => [p.id, p]));
         preview = rows.map(r => {
@@ -93,13 +93,13 @@
           const jaBipado = existente && existente.bipado_fisicamente === true;
           const novoStatus = jaBipado ? (existente.status || S.NO_PISO) :
             statusCsv === 'PENDENTE' ? S.EM_ROTA : statusCsv === 'INSUCESSO' ? S.COM_DRIVER : (existente && existente.status || S.COM_DRIVER);
-          return { id, statusCsv, novoStatus, cidade: extractCity(r.ENDERECO), motorista: r.MOTORISTA || '', motivoSistematico: r.MOTIVO || '', motivoReal: existente && existente.motivo_real || '', reversao: existente && existente.tentativa_reversao === true ? 'sim' : existente && existente.tentativa_reversao === false ? 'nao' : '', motivoAlterado: false, reversaoAlterada: false, jaBipado, row: r };
+          return { id, statusCsv, novoStatus, cidade: extractCity(r.ENDERECO), motorista: r.MOTORISTA || '', motivoSistematico: r.MOTIVO || '', motivoReal: existente && existente.motivo_real || '', reversao: existente && existente.tentativa_reversao === true ? 'sim' : existente && existente.tentativa_reversao === false ? 'nao' : '', motivoAlterado: false, reversaoAlterada: false, jaBipado, row: r, existente };
         });
         const body = $('#imp-preview-body', container);
         body.innerHTML = '';
         preview.forEach(p => {
           const tr = el('tr');
-          tr.innerHTML = `<td class="mono">${escapeHtml(p.id)}</td><td>${escapeHtml(p.statusCsv || '—')}</td><td>${statusBadge(p.novoStatus)}${p.jaBipado ? ' *' : ''}</td><td>${escapeHtml(p.cidade || '—')}</td><td>${escapeHtml(p.motorista || '—')}</td><td>${escapeHtml(p.motivoSistematico || '—')}</td><td><input type="text" aria-label="Motivo real do pacote ${escapeHtml(p.id)}" value="${escapeHtml(p.motivoReal)}" /></td><td><select aria-label="Tentativa de reversão do pacote ${escapeHtml(p.id)}"><option value="">Não informado</option><option value="sim">Sim</option><option value="nao">Não</option></select></td>`;
+          tr.innerHTML = `<td class="mono">${escapeHtml(p.id)}</td><td>${escapeHtml(p.statusCsv || '—')}</td><td>${statusBadge(p.novoStatus)}${p.jaBipado ? ' *' : ''}</td><td>${escapeHtml(p.cidade || '—')}</td><td>${escapeHtml(p.motorista || '—')}</td><td>${escapeHtml(p.motivoSistematico || '—')}</td><td><input type="text" aria-label="Motivo real do pacote ${escapeHtml(p.id)}" value="${escapeHtml(p.motivoReal)}" /></td><td><select aria-label="Tentativa de reversão do pacote ${escapeHtml(p.id)}"><option value="">Não informado</option><option value="sim">Sim</option><option value="nao">Não</option></select></td><td>${p.existente ? U.pacoteDetalhes(p.existente) : 'Pacote novo'}</td>`;
           const motivo = $('input', tr);
           const reversao = $('select', tr);
           reversao.value = p.reversao;

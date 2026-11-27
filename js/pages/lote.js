@@ -80,12 +80,14 @@
 
     btn.disabled = false; btn.textContent = label;
 
+    const pacotesAtualizados = await U.enriquecerPacotes(atualizados.map(id => ({ ...mapEx[id], status: novoStatus })));
     const resultCard = $('#lote-result', container);
     resultCard.hidden = false;
     $('#lote-result-body', container).innerHTML = `
       <div class="kv"><span>Status aplicado</span>${statusBadge(novoStatus)}</div>
       <div class="kv"><span>Atualizados</span><b style="color:var(--c-ok)">${atualizados.length}</b></div>
       <div class="kv"><span>Não encontrados</span><b style="color:var(--c-danger)">${naoEncontrados.length}</b></div>
+      ${pacotesAtualizados.map(p => U.pacoteDetalhes(p)).join('')}
       ${naoEncontrados.length ? `<p class="small" style="margin-top:.6rem"><b>IDs não encontrados:</b><br/><span class="mono">${naoEncontrados.map(escapeHtml).join(', ')}</span></p>` : ''}
     `;
     toast(`${atualizados.length} atualizados, ${naoEncontrados.length} não encontrados.`, naoEncontrados.length ? 'warn' : 'ok', 4500);

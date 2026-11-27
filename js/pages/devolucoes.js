@@ -34,6 +34,18 @@
           <div class="muted small">Criada: ${fmtDateTime(d.criada_em)} · ${d.pacotes ? d.pacotes.length : 0} pacotes · <b>${statusLbl}</b></div>
         </div>`;
       const btns = el('div', { class: 'btn-row' });
+      const bPacotes = el('button', { class: 'btn btn-ghost btn-sm', text: 'Consultar pacotes' });
+      bPacotes.addEventListener('click', async () => {
+        try {
+          const ids = d.pacotes || [];
+          const pacotes = await U.enriquecerPacotes(await DB.getPacotes(ids));
+          const map = new Map(pacotes.map(p => [p.id, p]));
+          const body = el('div');
+          body.innerHTML = '<p class="muted">Estado atual dos pacotes</p>' + ids.map(id => map.has(id) ? U.pacoteDetalhes(map.get(id)) : `<p>${escapeHtml(id)}: Pacote atual não encontrado</p>`).join('');
+          U.modal({ title: 'Pacotes da devolução', body, wide: true });
+        } catch (e) { toast('Erro ao consultar pacotes: ' + (e.message || e), 'error'); }
+      });
+      btns.appendChild(bPacotes);
       if (d.status === 'aberta') {
         const bConf = el('button', { class: 'btn btn-ok btn-sm', text: 'Conferir (manhã)' });
         bConf.addEventListener('click', () => conferir(container, d.id));
@@ -71,6 +83,7 @@
       incluidos = (dev.pacotes || []).slice();
     }
 
+    const detalhesPacotes = new Map((await U.enriquecerPacotes(await DB.getPacotes(incluidos))).map(p => [p.id, p]));
     const body = el('div');
     body.innerHTML = `
       <p class="muted small">Bipe cada pacote para adicioná-lo à devolução. Cada pacote incluído fica "Pacote Aguardando Devolução".</p>
@@ -98,7 +111,7 @@
       wrap.innerHTML = '';
       incluidos.forEach(id => {
         const it = el('div', { class: 'list-item' });
-        it.innerHTML = `<span class="mono grow">${escapeHtml(id)}</span>${statusBadge(S.AGUARDANDO_DEV)}`;
+        it.innerHTML = `<span class="mono grow">${escapeHtml(id)}</span>${statusBadge(S.AGUARDANDO_DEV)}${detalhesPacotes.has(id) ? U.pacoteDetalhes(detalhesPacotes.get(id)) : 'Pacote atual não encontrado'}`;
         const rm = el('button', { class: 'btn btn-ghost btn-sm', text: '✕' });
         rm.addEventListener('click', () => { incluidos = incluidos.filter(x => x !== id); renderIncluidos(); });
         it.appendChild(rm);
@@ -113,6 +126,7 @@
       if (incluidos.includes(id)) { toast('Pacote já incluído.', 'warn'); beep(false); return; }
       const pacote = await DB.getPacote(id);
       if (!pacote) { toast(`Pacote ${id} não existe no inventário.`, 'error'); beep(false); return; }
+      detalhesPacotes.set(id, (await U.enriquecerPacotes([pacote]))[0]);
       incluidos.push(id);
       beep(true);
       renderIncluidos();
@@ -151,6 +165,7 @@
     const lista = (dev.pacotes || []).slice();
     let conferidos = [];
     const foraDaLista = [];
+    const detalhesPacotes = new Map((await U.enriquecerPacotes(await DB.getPacotes(lista))).map(p => [p.id, p]));
 
     const body = el('div');
     body.innerHTML = `
@@ -159,7 +174,7 @@
       <div style="margin-top:.8rem">
         Conferidos: <b id="conf-ok">0</b> / ${lista.length} &nbsp;·&nbsp; Fora da lista: <b id="conf-fora">0</b>
       </div>
-      <h4 style="margin-top:1rem">Pendentes na lista</h4>
+      <h4 style="margin-top:1rem">Pacotes na lista (estado atual)</h4>
       <div id="conf-pendentes"></div>
     `;
     U.modal({
@@ -176,13 +191,13 @@
     const renderPend = () => {
       $('#conf-ok', body).textContent = conferidos.length;
       $('#conf-fora', body).textContent = foraDaLista.length;
-      const pend = lista.filter(id => !conferidos.includes(id));
+      const pend = lista;
       const wrap = $('#conf-pendentes', body);
-      if (!pend.length) { wrap.innerHTML = '<p class="muted small">Todos conferidos ✅</p>'; return; }
+      if (!pend.length) { wrap.innerHTML = '<p class="muted small">Nenhum pacote.</p>'; return; }
       wrap.innerHTML = '';
       pend.forEach(id => {
         const it = el('div', { class: 'list-item' });
-        it.innerHTML = `<span class="mono grow">${escapeHtml(id)}</span><span class="muted small">pendente</span>`;
+        it.innerHTML = `<span class="mono grow">${escapeHtml(id)}</span><span class="muted small">${conferidos.includes(id) ? 'conferido' : 'pendente'}</span>${detalhesPacotes.has(id) ? U.pacoteDetalhes(detalhesPacotes.get(id)) : 'Pacote atual não encontrado'}`;
         wrap.appendChild(it);
       });
     };

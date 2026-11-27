@@ -169,6 +169,43 @@
     return d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   }
 
+  function pacoteCampos(p) {
+    const texto = v => v === null || v === undefined || String(v).trim() === '' ? 'Não informado' : String(v);
+    const booleano = v => v === true ? 'Sim' : v === false ? 'Não' : 'Não informado';
+    const data = v => { const valor = v ? fmtDate(v) : '—'; return valor === '—' ? 'Não informado' : valor; };
+    const instante = v => {
+      if (!v) return 'Não informado';
+      const d = typeof v.toDate === 'function' ? v.toDate() : v instanceof Date ? v : new Date(v);
+      return isNaN(d.getTime()) ? 'Não informado' : d.toLocaleString('pt-BR');
+    };
+    const fisico = p._registroFisico;
+    return [
+      ['ID pacote', texto(p.id || p.id_pacote)], ['Status atual', texto(p.status)], ['Rota', texto(p.rota)],
+      ['Motorista', texto(p.motorista)], ['Transportadora', texto(p.transportadora)], ['Cidade', texto(p.cidade)],
+      ['Endereço', texto(p.endereco)], ['Status CSV', texto(p.status_csv)], ['Motivo sistemático', texto(p.motivo_sistematico)],
+      ['Motivo real', texto(p.motivo_real)], ['Tentativa de reversão', booleano(p.tentativa_reversao)],
+      ['Bipado fisicamente', booleano(p.bipado_fisicamente)], ['Operador da importação', texto(p.operador_importacao_nome)],
+      ['UID importação', texto(p.operador_importacao)], ['Data da rota', data(p.data_rota)], ['Importado em', instante(p.importado_em)],
+      ['Operador do último registro físico (histórico)', texto(fisico && fisico.nome)], ['UID do registro físico', texto(fisico && fisico.uid)],
+      ['Devolução', texto(p.devolucao_id)], ['Criado em', instante(p.criado_em)], ['Atualizado em', instante(p.atualizado_em)]
+    ];
+  }
+
+  function pacoteDetalhes(p) {
+    return `<details><summary>Dados completos: ${escapeHtml(p.id || p.id_pacote || 'Não informado')}</summary><div style="white-space:normal;overflow-wrap:anywhere">${pacoteCampos(p).map(([nome, valor]) => `<div><b>${escapeHtml(nome)}:</b> ${escapeHtml(valor)}</div>`).join('')}</div></details>`;
+  }
+
+  async function enriquecerPacotes(pacotes) {
+    try {
+      const operadores = await DB.operadoresRegistroFisico(pacotes.map(p => p.id || p.id_pacote));
+      return pacotes.map(p => ({ ...p, _registroFisico: operadores[p.id || p.id_pacote] }));
+    } catch (e) {
+      console.error('Falha ao consultar operadores do registro físico:', e);
+      toast('Não foi possível consultar os operadores de registro físico.', 'warn');
+      return pacotes.map(p => ({ ...p, _registroFisico: { nome: 'Consulta indisponível', uid: 'Consulta indisponível' } }));
+    }
+  }
+
   // ---- CSV parser (separador ;) ----
   function parseCSV(text, sep = ';') {
     const clean = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
@@ -221,6 +258,6 @@
     STATUS, STATUS_ORDER, FINALIZADOS, STATUS_CLASS, statusBadge,
     el, $, $$, escapeHtml, toast, modal, confirmDialog,
     extractCity, todayISO, parseDateFlexible, daysBetween, fmtDate, fmtDateTime,
-    parseCSV, beep, uid, normalizeId, debounce
+    parseCSV, pacoteCampos, pacoteDetalhes, enriquecerPacotes, beep, uid, normalizeId, debounce
   };
 })();

@@ -67,6 +67,15 @@
 
     if (!rows.length) { body.innerHTML = '<tr><td colspan="8" class="empty">Nenhum registro no período.</td></tr>'; return; }
 
+    let atuais;
+    try {
+      const ids = [...new Set(rows.map(r => r.id_pacote).filter(Boolean))];
+      atuais = new Map((await U.enriquecerPacotes(await DB.getPacotes(ids))).map(p => [p.id, p]));
+    } catch (e) {
+      console.error(e); toast('Não foi possível consultar o estado atual dos pacotes.', 'warn');
+      atuais = null;
+    }
+
     const tipoLabel = {
       importacao_sistematica: 'Importação', registro_fisico: 'Reg. Físico',
       devolucao: 'Devolução', atualizacao_lote: 'Lote', exclusao: 'Exclusão'
@@ -75,11 +84,12 @@
     body.innerHTML = '';
     rows.forEach(r => {
       const tr = el('tr');
-      const det = r.detalhes ? Object.entries(r.detalhes).map(([k, v]) => `${k}: ${escapeHtml(String(v))}`).join('; ') : '';
+      const det = r.detalhes ? JSON.stringify(r.detalhes) : '';
+      const atual = r.id_pacote ? (!atuais ? 'Consulta atual indisponível' : atuais.has(r.id_pacote) ? 'Estado atual (não é o evento): ' + U.pacoteDetalhes(atuais.get(r.id_pacote)) : 'Pacote atual não encontrado') : '';
       tr.innerHTML = `
         <td>${fmtDateTime(r.data_hora)}</td>
         <td>${escapeHtml(tipoLabel[r.tipo] || r.tipo)}</td>
-        <td class="mono">${escapeHtml(r.id_pacote || '—')}</td>
+        <td class="mono">${escapeHtml(r.id_pacote || '—')}${atual}</td>
         <td>${r.status_anterior ? statusBadge(r.status_anterior) : '—'}</td>
         <td>${r.status_novo ? statusBadge(r.status_novo) : '—'}</td>
         <td>${escapeHtml(r.operador_nome || r.operador || '—')}</td>

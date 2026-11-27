@@ -137,6 +137,21 @@
     await col.historico().add(doc);
   }
 
+  async function operadoresRegistroFisico(ids) {
+    const eventos = [];
+    const unicos = [...new Set(ids.map(normalizeId).filter(Boolean))];
+    for (let i = 0; i < unicos.length; i += 10) {
+      const snap = await col.historico().where('id_pacote', 'in', unicos.slice(i, i + 10)).get();
+      snap.forEach(doc => { const ev = doc.data(); if (ev.tipo === 'registro_fisico') eventos.push(ev); });
+    }
+    const result = Object.create(null);
+    eventos.forEach(ev => {
+      const data = ev.data_hora && ev.data_hora.toDate ? ev.data_hora.toDate().getTime() : 0;
+      if (!result[ev.id_pacote] || data > result[ev.id_pacote].data) result[ev.id_pacote] = { nome: ev.operador_nome || '', uid: ev.operador || '', data };
+    });
+    return result;
+  }
+
   async function listHistorico({ tipo, desde, ate, limite = 500 } = {}) {
     let q = col.historico().orderBy('data_hora', 'desc').limit(limite);
     if (tipo) q = col.historico().where('tipo', '==', tipo).orderBy('data_hora', 'desc').limit(limite);
@@ -277,7 +292,7 @@
   window.DB = {
     STATUS, col,
     getPacote, getPacotes, listPacotes, upsertPacote, importarPacote, deletePacote, deletePacotesByIds, clearCollection, setStatus,
-    addHistorico, listHistorico, deleteHistorico, deleteHistoricoByIds,
+    addHistorico, operadoresRegistroFisico, listHistorico, deleteHistorico, deleteHistoricoByIds,
     createDevolucao, getDevolucao, listDevolucoes, updateDevolucao, deleteDevolucao,
     getUsuario, listUsuarios, updateUsuario, ensureUsuario, addComprovante
   };

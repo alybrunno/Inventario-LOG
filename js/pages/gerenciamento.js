@@ -155,7 +155,8 @@
   }
 
   // Monta o modal com a lista de pacotes e checkboxes de seleção.
-  function abrirSelecaoPacotes({ titulo, pacotes, histEv }) {
+  async function abrirSelecaoPacotes({ titulo, pacotes, histEv }) {
+    pacotes = await U.enriquecerPacotes(pacotes);
     const body = el('div');
     body.innerHTML = `
       <p class="muted small">${pacotes.length} pacote(s) encontrado(s). Marque os que deseja apagar.</p>
@@ -163,7 +164,7 @@
         <table>
           <thead><tr>
             <th style="width:36px"><input type="checkbox" class="ger-chk-all" /></th>
-            <th>ID Pacote</th><th>Motorista</th><th>Transportadora</th><th>Cidade</th><th>Data Rota</th>
+            <th>ID Pacote</th><th>Motorista</th><th>Transportadora</th><th>Cidade</th><th>Data Rota</th><th>Dados completos</th>
           </tr></thead>
           <tbody>
             ${pacotes.map(p => `
@@ -173,7 +174,7 @@
                 <td>${escapeHtml(p.motorista || '—')}</td>
                 <td>${escapeHtml(p.transportadora || '—')}</td>
                 <td>${escapeHtml(p.cidade || '—')}</td>
-                <td>${fmtDate(p.data_rota)}</td>
+                <td>${fmtDate(p.data_rota)}</td><td>${U.pacoteDetalhes(p)}</td>
               </tr>`).join('')}
           </tbody>
         </table>
@@ -258,6 +259,14 @@
     }
     if (!rows.length) { toast('Nenhum registro de histórico com os filtros informados.', 'warn'); return; }
 
+    let atuais;
+    try {
+      const ids = [...new Set(rows.map(r => r.id_pacote).filter(Boolean))];
+      atuais = new Map((await U.enriquecerPacotes(await DB.getPacotes(ids))).map(p => [p.id, p]));
+    } catch (e) {
+      console.error(e); toast('Não foi possível consultar o estado atual dos pacotes.', 'warn');
+      atuais = null;
+    }
     const body = el('div');
     body.innerHTML = `
       <p class="muted small">${rows.length} registro(s) encontrado(s). Marque os que deseja apagar.</p>
@@ -269,7 +278,8 @@
           </tr></thead>
           <tbody>
             ${rows.map(r => {
-              const det = r.detalhes ? Object.entries(r.detalhes).map(([k, v]) => `${k}: ${v}`).join('; ') : '';
+              const det = r.detalhes ? JSON.stringify(r.detalhes) : '';
+              const atual = r.id_pacote ? (!atuais ? 'Consulta atual indisponível' : atuais.has(r.id_pacote) ? 'Estado atual (não é o evento): ' + U.pacoteDetalhes(atuais.get(r.id_pacote)) : 'Pacote atual não encontrado') : '';
               const acao = r.status_anterior || r.status_novo
                 ? `${r.status_anterior || '—'} → ${r.status_novo || '—'}`
                 : (det || '—');
@@ -278,9 +288,9 @@
                 <td><input type="checkbox" class="ger-chk" value="${escapeHtml(r.id)}" /></td>
                 <td>${fmtDateTime(r.data_hora)}</td>
                 <td>${escapeHtml(TIPO_LABEL[r.tipo] || r.tipo)}</td>
-                <td class="mono">${escapeHtml(r.id_pacote || '—')}</td>
+                <td class="mono">${escapeHtml(r.id_pacote || '—')}${atual}</td>
                 <td>${escapeHtml(r.operador_nome || r.operador || '—')}</td>
-                <td class="small muted">${escapeHtml(acao)}</td>
+                <td class="small muted">${escapeHtml(acao)}${det && acao !== det ? '<br>Dados do evento: ' + escapeHtml(det) : ''}</td>
               </tr>`;
             }).join('')}
           </tbody>

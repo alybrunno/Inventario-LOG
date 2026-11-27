@@ -2,7 +2,7 @@
    pages/dashboard.js
    ============================================================ */
 (function () {
-  const { el, statusBadge, STATUS_ORDER, FINALIZADOS, daysBetween, fmtDate, escapeHtml, modal } = window.U;
+  const { el, statusBadge, STATUS_ORDER, FINALIZADOS, daysBetween, escapeHtml, modal } = window.U;
 
   // Pacotes pendentes que precisam de atenção (card "Total de pacotes").
   const PENDENTES_TOTAL = [U.STATUS.EM_ROTA, U.STATUS.COM_DRIVER, U.STATUS.NO_PISO];
@@ -10,7 +10,7 @@
   let allPacotes = [];
 
   async function render(container) {
-    const pacotes = await DB.listPacotes();
+    const pacotes = await U.enriquecerPacotes(await DB.listPacotes());
     allPacotes = pacotes;
 
     // contagem por status
@@ -164,32 +164,19 @@
 
   function openListModal(title, list) {
     const sorted = list.slice().sort((a, b) => String(a.id).localeCompare(String(b.id)));
-    const rows = sorted.map(p => `
-      <tr>
-        <td class="mono">${escapeHtml(p.id || '—')}</td>
-        <td>${escapeHtml(p.motorista || '—')}</td>
-        <td>${escapeHtml(p.transportadora || '—')}</td>
-        <td>${escapeHtml(p.cidade || '—')}</td>
-        <td>${fmtDate(p.data_rota)}</td>
-        <td>${statusBadge(p.status)}</td>
-      </tr>`).join('');
-
-    const headers = ['ID Pacote', 'Motorista', 'Transportadora', 'Cidade', 'Data Rota', 'Status'];
+    const headers = U.pacoteCampos({}).map(([label]) => label);
+    const rows = sorted.map(p => `<tr>${U.pacoteCampos(p).map(([, valor]) => `<td style="white-space:normal;overflow-wrap:anywhere;min-width:140px">${escapeHtml(valor)}</td>`).join('')}</tr>`).join('');
 
     const body = el('div');
     body.innerHTML = `
       <p class="muted small" style="margin:.2rem 0 .8rem">${sorted.length} pacote(s)</p>
       <div class="table-wrap">
         <table class="export-table">
-          <thead><tr>
-            <th>ID Pacote</th><th>Motorista</th><th>Transportadora</th>
-            <th>Cidade</th><th>Data Rota</th><th>Status</th>
-          </tr></thead>
-          <tbody>${rows || '<tr><td colspan="6" class="empty">Nenhum pacote.</td></tr>'}</tbody>
+          <thead><tr>${headers.map(h => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead>
+          <tbody>${rows || `<tr><td colspan="${headers.length}" class="empty">Nenhum pacote.</td></tr>`}</tbody>
         </table>
       </div>`;
 
-    const table = body.querySelector('.export-table');
     const fileBase = sanitizeFilename(title) + '_' + Date.now();
 
     modal({
@@ -199,7 +186,7 @@
       actions: [
         { label: '📄 CSV', class: 'btn-ghost', keepOpen: true, onClick: () => { exportCsv(headers, sorted, fileBase); return false; } },
         { label: '📑 PDF', class: 'btn-ghost', keepOpen: true, onClick: () => { exportPdf(title, headers, sorted, fileBase); return false; } },
-        { label: '🖼 Imagem', class: 'btn-ghost', keepOpen: true, onClick: () => { exportImage(table, fileBase); return false; } },
+        { label: '🖼 Imagem', class: 'btn-ghost', keepOpen: true, onClick: () => { exportImage(title, sorted, fileBase); return false; } },
         { label: 'Fechar', class: 'btn-ghost' }
       ]
     });
@@ -213,14 +200,7 @@
   }
 
   function rowValues(p) {
-    return [
-      p.id || '',
-      p.motorista || '',
-      p.transportadora || '',
-      p.cidade || '',
-      fmtDate(p.data_rota),
-      p.status || ''
-    ];
+    return U.pacoteCampos(p).map(([, valor]) => valor);
   }
 
   function exportCsv(headers, list, fileBase) {
@@ -239,60 +219,58 @@
   function exportPdf(title, headers, list, fileBase) {
     const jsPDFns = window.jspdf;
     if (!jsPDFns || !jsPDFns.jsPDF) { U.toast('jsPDF não carregou (sem internet?).', 'error'); return; }
-    const doc = new jsPDFns.jsPDF({ unit: 'pt', format: 'a4', orientation: 'landscape' });
-    const M = 40; let y = M;
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.setTextColor(0);
-    doc.text(String(title), M, y + 4); y += 16;
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(90);
-    doc.text(list.length + ' pacote(s)', M, y + 6); y += 20;
-    doc.setTextColor(0);
-
-    const pageH = doc.internal.pageSize.getHeight();
-    const colW = [120, 110, 110, 110, 70, 130];
-    const colX = [M];
-    for (let i = 1; i < colW.length; i++) colX[i] = colX[i - 1] + colW[i - 1];
-    const tableW = colW.reduce((a, b) => a + b, 0);
-
-    const drawHeader = () => {
-      doc.setFillColor(238, 242, 248); doc.rect(M, y - 11, tableW, 18, 'F');
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(9);
-      headers.forEach((h, i) => doc.text(h, colX[i] + 3, y + 1));
-      doc.setFont('helvetica', 'normal'); y += 18;
-    };
-    drawHeader();
-
-    doc.setFontSize(8);
-    list.forEach(p => {
-      if (y > pageH - M) { doc.addPage(); y = M; drawHeader(); doc.setFontSize(8); }
-      const cells = rowValues(p);
-      let maxLines = 1;
-      const wrapped = cells.map((c, i) => {
-        const lines = doc.splitTextToSize(String(c), colW[i] - 6);
-        maxLines = Math.max(maxLines, lines.length);
-        return lines;
+    const doc = new jsPDFns.jsPDF({ unit: 'pt', format: 'a4' });
+    const margin = 40, lineHeight = 14;
+    const width = doc.internal.pageSize.getWidth() - margin * 2;
+    const height = doc.internal.pageSize.getHeight();
+    let y = margin;
+    doc.setFontSize(10);
+    const write = text => {
+      const lines = doc.splitTextToSize(String(text), width);
+      lines.forEach(line => {
+        if (y > height - margin) { doc.addPage(); y = margin; }
+        doc.text(line, margin, y); y += lineHeight;
       });
-      wrapped.forEach((lines, i) => doc.text(lines, colX[i] + 3, y));
-      const rowH = maxLines * 10 + 4;
-      doc.setDrawColor(210); doc.line(M, y + rowH - 9, M + tableW, y + rowH - 9);
-      y += rowH;
+    };
+    write(title + ' — ' + list.length + ' pacote(s)');
+    list.forEach(p => {
+      y += lineHeight;
+      U.pacoteCampos(p).forEach(([label, value]) => write(label + ': ' + value));
     });
-
     doc.save(fileBase + '.pdf');
     U.toast('PDF exportado.', 'ok');
   }
 
-  function exportImage(table, fileBase) {
-    if (typeof window.html2canvas !== 'function') {
-      U.toast('html2canvas não carregou (sem internet?).', 'error');
-      return;
+  function exportImage(title, list, fileBase) {
+    const canvas = document.createElement('canvas');
+    const width = 1400, margin = 40, lineHeight = 27, maxHeight = 14000;
+    const ctx = canvas.getContext('2d');
+    ctx.font = '20px Arial';
+    const lines = [];
+    const wrap = text => {
+      let line = '';
+      for (const ch of String(text)) {
+        if (ch === '\n' || ctx.measureText(line + ch).width > width - margin * 2) {
+          lines.push(line); line = ch === '\n' ? '' : ch;
+        } else line += ch;
+      }
+      lines.push(line);
+    };
+    wrap(title + ' — ' + list.length + ' pacote(s)');
+    list.forEach(p => { lines.push(''); U.pacoteCampos(p).forEach(([label, value]) => wrap(label + ': ' + value)); });
+    const perPage = Math.floor((maxHeight - margin * 2) / lineHeight);
+    const pages = Math.max(1, Math.ceil(lines.length / perPage));
+    for (let i = 0; i < pages; i++) {
+      const page = lines.slice(i * perPage, (i + 1) * perPage);
+      canvas.width = width; canvas.height = margin * 2 + page.length * lineHeight;
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#000'; ctx.font = '20px Arial';
+      page.forEach((line, index) => ctx.fillText(line, margin, margin + index * lineHeight));
+      const name = fileBase + (pages > 1 ? '_' + (i + 1) : '') + '.png';
+      const link = el('a', { href: canvas.toDataURL('image/png'), download: name });
+      document.body.appendChild(link); link.click(); link.remove();
     }
-    html2canvas(table, { backgroundColor: '#ffffff', scale: 2 }).then(canvas => {
-      canvas.toBlob(blob => {
-        if (!blob) { U.toast('Falha ao gerar imagem.', 'error'); return; }
-        downloadBlob(blob, fileBase + '.png');
-        U.toast('Imagem exportada.', 'ok');
-      });
-    }).catch(() => U.toast('Falha ao gerar imagem.', 'error'));
+    U.toast('Imagem exportada' + (pages > 1 ? ' em ' + pages + ' partes.' : '.'), 'ok');
   }
 
   function downloadBlob(blob, filename) {

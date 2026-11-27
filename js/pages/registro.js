@@ -48,6 +48,7 @@
       if (!ok) return;
       pacote = { id, id_pacote: id, status: null, motivo_sistematico: '', motorista: '', _novo: true };
     }
+    if (!pacote._novo) [pacote] = await U.enriquecerPacotes([pacote]);
     showForm(container, pacote);
   }
 
@@ -57,7 +58,7 @@
     const info = el('div', { class: 'card', style: 'box-shadow:none;border:1px solid var(--c-border);margin-bottom:.8rem' });
     info.innerHTML = `<div><b>Pacote:</b> <span class="mono">${escapeHtml(pacote.id)}</span></div>
       <div><b>Status atual:</b> ${pacote.status ? statusBadge(pacote.status) : '<i>novo</i>'}</div>
-      <div><b>Rota:</b> ${escapeHtml(pacote.rota || '—')} &nbsp; <b>Cidade:</b> ${escapeHtml(pacote.cidade || '—')}</div>`;
+      <div><b>Rota:</b> ${escapeHtml(pacote.rota || '—')} &nbsp; <b>Cidade:</b> ${escapeHtml(pacote.cidade || '—')}</div>${U.pacoteDetalhes(pacote)}`;
     formArea.appendChild(info);
 
     const form = el('form');
@@ -115,7 +116,7 @@
       detalhes: { motivo_real: motreal, motorista, tentativa_reversao: extra.tentativa_reversao }
     });
 
-    sessao.push({ id: pacote.id, motivo_real: motreal, motorista });
+    sessao.push({ ...pacote, ...extra, id: pacote.id, _registroFisico: operador ? { nome: operador.nome, uid: operador.uid } : null });
     beep(true);
     toast(`Pacote ${pacote.id} → No Piso.`, 'ok');
     $('#form-area', container).innerHTML = '<p class="empty">Bipe o próximo pacote.</p>';
@@ -132,7 +133,7 @@
       const item = el('div', { class: 'list-item' });
       item.innerHTML = `<span class="mono">${escapeHtml(s.id)}</span>
         <span class="grow muted small">${escapeHtml(s.motorista || '—')} · ${escapeHtml(s.motivo_real || '—')}</span>
-        ${statusBadge(S.NO_PISO)}`;
+        ${statusBadge(S.NO_PISO)} ${U.pacoteDetalhes(s)}`;
       list.appendChild(item);
     });
   }

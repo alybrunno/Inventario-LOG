@@ -133,6 +133,20 @@
     await col.historico().doc(id).delete();
   }
 
+  // Apaga históricos em lote por lista de ids (chunks de 450 — limite de batch é 500).
+  async function deleteHistoricoByIds(ids) {
+    ids = (ids || []).map(normalizeId).filter(Boolean);
+    let apagados = 0;
+    for (let i = 0; i < ids.length; i += 450) {
+      const chunk = ids.slice(i, i + 450);
+      const batch = db.batch();
+      chunk.forEach(id => batch.delete(col.historico().doc(id)));
+      await batch.commit();
+      apagados += chunk.length;
+    }
+    return apagados;
+  }
+
   // ---------- DEVOLUÇÕES ----------
   async function createDevolucao(data) {
     const id = data.id || uid('DEV-');
@@ -236,7 +250,7 @@
   window.DB = {
     STATUS, col,
     getPacote, getPacotes, listPacotes, upsertPacote, deletePacote, deletePacotesByIds, clearCollection, setStatus,
-    addHistorico, listHistorico, deleteHistorico,
+    addHistorico, listHistorico, deleteHistorico, deleteHistoricoByIds,
     createDevolucao, getDevolucao, listDevolucoes, updateDevolucao, deleteDevolucao,
     getUsuario, listUsuarios, updateUsuario, ensureUsuario, addComprovante
   };

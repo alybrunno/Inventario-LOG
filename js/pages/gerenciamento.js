@@ -1,11 +1,27 @@
 /* ============================================================
    pages/gerenciamento.js — Gerenciamento de Dados (somente supervisor)
-   Apagar pacotes por status, por período ou limpar toda a base.
+   Seleção granular ao apagar pacotes (por status ou período) e histórico.
    Cada ação mostra quantos registros serão afetados e registra no histórico.
    ============================================================ */
 (function () {
-  const { el, $, toast, escapeHtml, confirmDialog, parseDateFlexible, fmtDate } = window.U;
+  const { el, $, $$, toast, escapeHtml, confirmDialog, modal, parseDateFlexible, fmtDate, fmtDateTime } = window.U;
   const S = window.U.STATUS;
+
+  // Rótulos amigáveis para os tipos de histórico conhecidos.
+  const TIPO_LABEL = {
+    importacao_sistematica: 'Importação',
+    registro_fisico: 'Reg. Físico',
+    insucesso: 'Insucesso físico',
+    insucesso_fisico: 'Insucesso físico',
+    importacao: 'Importação',
+    devolucao: 'Devolução',
+    atualizacao_lote: 'Atualização em lote',
+    exclusao: 'Exclusão',
+    exclusao_por_status: 'Exclusão por status',
+    exclusao_por_periodo: 'Exclusão por período',
+    exclusao_selecao: 'Exclusão (seleção)',
+    limpeza_total: 'Limpeza total'
+  };
 
   async function render(container) {
     if (!Auth.isSupervisor()) {
@@ -15,11 +31,11 @@
 
     container.innerHTML = `
       <h2 class="page-title">Gerenciamento de Dados</h2>
-      <p class="muted">Ações destrutivas e irreversíveis. Use com cuidado — cada operação pede confirmação.</p>
+      <p class="muted">Ações destrutivas e irreversíveis. Selecione exatamente o que deseja apagar — cada operação pede confirmação.</p>
 
       <div class="card">
         <h3>🗑 Apagar pacotes por status</h3>
-        <p class="muted small">Remove todos os pacotes com o status escolhido.</p>
+        <p class="muted small">Abre a lista de pacotes do status escolhido para você selecionar quais apagar.</p>
         <div class="row-actions" style="flex-wrap:wrap;gap:.5rem;margin-top:.6rem">
           <button class="btn btn-danger btn-sm" data-status="${escapeHtml(S.ENTREGUE)}">Apagar Entregues</button>
           <button class="btn btn-danger btn-sm" data-status="${escapeHtml(S.RESOLVIDO)}">Apagar Resolvidos</button>
@@ -29,7 +45,7 @@
 
       <div class="card">
         <h3>📅 Apagar pacotes por período</h3>
-        <p class="muted small">Considera a Data de Rota (data_rota) dos pacotes.</p>
+        <p class="muted small">Considera a Data de Rota (data_rota). Abre a lista filtrada para seleção.</p>
         <div class="row" style="gap:.8rem;align-items:flex-end">
           <label style="flex:1">Data inicial
             <input type="date" id="ger-ini" />
@@ -37,7 +53,36 @@
           <label style="flex:1">Data final
             <input type="date" id="ger-fim" />
           </label>
-          <button class="btn btn-danger" id="ger-periodo-btn">Apagar período</button>
+          <button class="btn btn-danger" id="ger-periodo-btn">Buscar período</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>📜 Apagar histórico (seleção)</h3>
+        <p class="muted small">Selecione registros de histórico por tipo e/ou período para apagar.</p>
+        <div class="row" style="gap:.8rem;align-items:flex-end;flex-wrap:wrap">
+          <label style="flex:1;min-width:180px">Tipo
+            <select id="ger-hist-tipo">
+              <option value="">Todos</option>
+              <option value="insucesso">Insucesso físico</option>
+              <option value="registro_fisico">Registro físico</option>
+              <option value="importacao_sistematica">Importação</option>
+              <option value="devolucao">Devolução</option>
+              <option value="atualizacao_lote">Atualização em lote</option>
+              <option value="exclusao">Exclusão</option>
+              <option value="exclusao_por_status">Exclusão por status</option>
+              <option value="exclusao_por_periodo">Exclusão por período</option>
+              <option value="exclusao_selecao">Exclusão (seleção)</option>
+              <option value="limpeza_total">Limpeza total</option>
+            </select>
+          </label>
+          <label style="flex:1;min-width:130px">De
+            <input type="date" id="ger-hist-de" />
+          </label>
+          <label style="flex:1;min-width:130px">Até
+            <input type="date" id="ger-hist-ate" />
+          </label>
+          <button class="btn btn-danger" id="ger-hist-btn">Buscar histórico</button>
         </div>
       </div>
 
@@ -49,9 +94,10 @@
     `;
 
     container.querySelectorAll('[data-status]').forEach(btn => {
-      btn.addEventListener('click', () => apagarPorStatus(container, btn.getAttribute('data-status')));
+      btn.addEventListener('click', () => abrirPorStatus(btn.getAttribute('data-status')));
     });
-    $('#ger-periodo-btn', container).addEventListener('click', () => apagarPorPeriodo(container));
+    $('#ger-periodo-btn', container).addEventListener('click', () => abrirPorPeriodo(container));
+    $('#ger-hist-btn', container).addEventListener('click', () => abrirHistorico(container));
     $('#ger-wipe-btn', container).addEventListener('click', () => apagarTudo(container));
   }
 
@@ -60,7 +106,8 @@
     return { operador: u ? u.uid : null, operador_nome: u ? u.nome : null };
   }
 
-  async function apagarPorStatus(container, status) {
+  // ---------- Seleção de pacotes ----------
+  async function abrirPorStatus(status) {
     if (!Auth.requireDelete()) return;
     let pacotes;
     try {
@@ -71,21 +118,14 @@
     }
     const alvo = pacotes.filter(p => p.status === status);
     if (!alvo.length) { toast(`Nenhum pacote com status "${status}".`, 'warn'); return; }
-
-    const ok = await confirmDialog(
-      `Serão apagados ${alvo.length} pacote(s) com status "${status}". Deseja continuar? Esta ação é irreversível.`,
-      { title: 'Confirmar exclusão', danger: true }
-    );
-    if (!ok) return;
-
-    await executarExclusao(
-      () => DB.deletePacotesByIds(alvo.map(p => p.id)),
-      { tipo: 'exclusao_por_status', detalhes: { status, total: alvo.length } },
-      `${alvo.length} pacote(s) apagado(s).`
-    );
+    abrirSelecaoPacotes({
+      titulo: `Apagar pacotes — ${status}`,
+      pacotes: alvo,
+      histEv: (ids) => ({ tipo: 'exclusao_por_status', detalhes: { status, total: ids.length } })
+    });
   }
 
-  async function apagarPorPeriodo(container) {
+  async function abrirPorPeriodo(container) {
     if (!Auth.requireDelete()) return;
     const ini = $('#ger-ini', container).value;
     const fim = $('#ger-fim', container).value;
@@ -107,18 +147,214 @@
       return d >= dIni && d <= dFim;
     });
     if (!alvo.length) { toast('Nenhum pacote no período informado.', 'warn'); return; }
+    abrirSelecaoPacotes({
+      titulo: `Apagar pacotes — ${fmtDate(ini)} a ${fmtDate(fim)}`,
+      pacotes: alvo,
+      histEv: (ids) => ({ tipo: 'exclusao_por_periodo', detalhes: { data_inicial: ini, data_final: fim, total: ids.length } })
+    });
+  }
 
-    const ok = await confirmDialog(
-      `Serão apagados ${alvo.length} pacote(s) com Data de Rota entre ${fmtDate(ini)} e ${fmtDate(fim)}. Continuar? Esta ação é irreversível.`,
-      { title: 'Confirmar exclusão', danger: true }
-    );
-    if (!ok) return;
+  // Monta o modal com a lista de pacotes e checkboxes de seleção.
+  function abrirSelecaoPacotes({ titulo, pacotes, histEv }) {
+    const body = el('div');
+    body.innerHTML = `
+      <p class="muted small">${pacotes.length} pacote(s) encontrado(s). Marque os que deseja apagar.</p>
+      <div class="table-wrap" style="max-height:52vh;overflow:auto">
+        <table>
+          <thead><tr>
+            <th style="width:36px"><input type="checkbox" class="ger-chk-all" /></th>
+            <th>ID Pacote</th><th>Motorista</th><th>Transportadora</th><th>Cidade</th><th>Data Rota</th>
+          </tr></thead>
+          <tbody>
+            ${pacotes.map(p => `
+              <tr>
+                <td><input type="checkbox" class="ger-chk" value="${escapeHtml(p.id)}" /></td>
+                <td class="mono">${escapeHtml(p.id)}</td>
+                <td>${escapeHtml(p.motorista || '—')}</td>
+                <td>${escapeHtml(p.transportadora || '—')}</td>
+                <td>${escapeHtml(p.cidade || '—')}</td>
+                <td>${fmtDate(p.data_rota)}</td>
+              </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
 
-    await executarExclusao(
-      () => DB.deletePacotesByIds(alvo.map(p => p.id)),
-      { tipo: 'exclusao_por_periodo', detalhes: { data_inicial: ini, data_final: fim, total: alvo.length } },
-      `${alvo.length} pacote(s) apagado(s).`
-    );
+    let delBtnRef = null;
+    const getSelected = () => $$('.ger-chk', body).filter(c => c.checked).map(c => c.value);
+    const refreshCount = () => {
+      const n = getSelected().length;
+      if (delBtnRef) {
+        delBtnRef.textContent = `Apagar selecionados (${n})`;
+        delBtnRef.disabled = n === 0;
+      }
+    };
+
+    const m = modal({
+      title: titulo,
+      body,
+      wide: true,
+      actions: [
+        { label: 'Fechar', class: 'btn-ghost' },
+        {
+          label: 'Apagar selecionados (0)',
+          class: 'btn-danger',
+          keepOpen: true,
+          onClick: async (close) => {
+            const ids = getSelected();
+            if (!ids.length) { toast('Nenhum pacote selecionado.', 'warn'); return false; }
+            const ok = await confirmDialog(
+              `Serão apagados ${ids.length} pacote(s) selecionado(s). Esta ação é irreversível. Continuar?`,
+              { title: 'Confirmar exclusão', danger: true }
+            );
+            if (!ok) return false;
+            await executarExclusao(
+              () => DB.deletePacotesByIds(ids),
+              histEv(ids),
+              `${ids.length} pacote(s) apagado(s).`
+            );
+            close();
+            return false;
+          }
+        }
+      ]
+    });
+
+    // Localiza o botão de apagar para atualizar a contagem dinamicamente.
+    delBtnRef = $$('.btn-danger', m.box.querySelector('.modal-actions'))[0] || null;
+
+    const chkAll = $('.ger-chk-all', body);
+    chkAll.addEventListener('change', () => {
+      $$('.ger-chk', body).forEach(c => { c.checked = chkAll.checked; });
+      refreshCount();
+    });
+    $$('.ger-chk', body).forEach(c => c.addEventListener('change', () => {
+      const all = $$('.ger-chk', body);
+      chkAll.checked = all.length > 0 && all.every(x => x.checked);
+      refreshCount();
+    }));
+    refreshCount();
+  }
+
+  // ---------- Seleção de histórico ----------
+  async function abrirHistorico(container) {
+    if (!Auth.requireDelete()) return;
+    const tipo = $('#ger-hist-tipo', container).value || null;
+    const desde = $('#ger-hist-de', container).value || null;
+    const ate = $('#ger-hist-ate', container).value || null;
+
+    let rows;
+    try {
+      rows = await DB.listHistorico({ tipo, desde, ate });
+    } catch (e) {
+      // provável índice ausente ao combinar where+orderBy; cai para busca ampla filtrada em memória
+      try {
+        rows = await DB.listHistorico({ desde, ate });
+        if (tipo) rows = rows.filter(r => r.tipo === tipo);
+      } catch (e2) {
+        toast('Erro ao carregar histórico: ' + (e2.code || e2.message || e2), 'error');
+        return;
+      }
+    }
+    if (!rows.length) { toast('Nenhum registro de histórico com os filtros informados.', 'warn'); return; }
+
+    const body = el('div');
+    body.innerHTML = `
+      <p class="muted small">${rows.length} registro(s) encontrado(s). Marque os que deseja apagar.</p>
+      <div class="table-wrap" style="max-height:52vh;overflow:auto">
+        <table>
+          <thead><tr>
+            <th style="width:36px"><input type="checkbox" class="ger-chk-all" /></th>
+            <th>Data/Hora</th><th>Tipo</th><th>ID Pacote</th><th>Operador</th><th>Ação</th>
+          </tr></thead>
+          <tbody>
+            ${rows.map(r => {
+              const det = r.detalhes ? Object.entries(r.detalhes).map(([k, v]) => `${k}: ${v}`).join('; ') : '';
+              const acao = r.status_anterior || r.status_novo
+                ? `${r.status_anterior || '—'} → ${r.status_novo || '—'}`
+                : (det || '—');
+              return `
+              <tr>
+                <td><input type="checkbox" class="ger-chk" value="${escapeHtml(r.id)}" /></td>
+                <td>${fmtDateTime(r.data_hora)}</td>
+                <td>${escapeHtml(TIPO_LABEL[r.tipo] || r.tipo)}</td>
+                <td class="mono">${escapeHtml(r.id_pacote || '—')}</td>
+                <td>${escapeHtml(r.operador_nome || r.operador || '—')}</td>
+                <td class="small muted">${escapeHtml(acao)}</td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    let delBtnRef = null;
+    const getSelected = () => $$('.ger-chk', body).filter(c => c.checked).map(c => c.value);
+    const refreshCount = () => {
+      const n = getSelected().length;
+      if (delBtnRef) {
+        delBtnRef.textContent = `Apagar selecionados (${n})`;
+        delBtnRef.disabled = n === 0;
+      }
+    };
+
+    const m = modal({
+      title: 'Apagar histórico — seleção',
+      body,
+      wide: true,
+      actions: [
+        { label: 'Fechar', class: 'btn-ghost' },
+        {
+          label: 'Apagar selecionados (0)',
+          class: 'btn-danger',
+          keepOpen: true,
+          onClick: async (close) => {
+            const ids = getSelected();
+            if (!ids.length) { toast('Nenhum registro selecionado.', 'warn'); return false; }
+            const ok = await confirmDialog(
+              `Serão apagados ${ids.length} registro(s) de histórico. Esta ação é irreversível. Continuar?`,
+              { title: 'Confirmar exclusão', danger: true }
+            );
+            if (!ok) return false;
+            const info = operadorInfo();
+            let apagados = 0;
+            try {
+              apagados = await DB.deleteHistoricoByIds(ids);
+            } catch (e) {
+              console.error('[gerenciamento.abrirHistorico] falha:', e && e.code, e);
+              toast('Erro ao apagar histórico: ' + (e.code || e.message || e), 'error');
+              return false;
+            }
+            // Registra a própria exclusão (RN-12).
+            try {
+              await DB.addHistorico({
+                tipo: 'exclusao',
+                operador: info.operador,
+                operador_nome: info.operador_nome,
+                detalhes: { alvo: 'historico', apagados }
+              });
+            } catch (e) { console.error('[gerenciamento] falha ao registrar exclusão de histórico:', e); }
+            toast(`${apagados} registro(s) apagado(s).`, 'ok');
+            close();
+            return false;
+          }
+        }
+      ]
+    });
+
+    delBtnRef = $$('.btn-danger', m.box.querySelector('.modal-actions'))[0] || null;
+
+    const chkAll = $('.ger-chk-all', body);
+    chkAll.addEventListener('change', () => {
+      $$('.ger-chk', body).forEach(c => { c.checked = chkAll.checked; });
+      refreshCount();
+    });
+    $$('.ger-chk', body).forEach(c => c.addEventListener('change', () => {
+      const all = $$('.ger-chk', body);
+      chkAll.checked = all.length > 0 && all.every(x => x.checked);
+      refreshCount();
+    }));
+    refreshCount();
   }
 
   async function apagarTudo(container) {
@@ -140,9 +376,6 @@
     );
     if (!ok2) return;
 
-    // Registra o evento ANTES de limpar o histórico, para não perder a auditoria
-    // caso a limpeza seja interrompida. O próprio registro será apagado em seguida,
-    // então também logamos após recriar nada — aqui mantemos o log no console.
     const info = operadorInfo();
     const resultado = { pacotes: 0, historico: 0, devolucoes: 0, comprovantes: 0 };
     try {

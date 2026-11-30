@@ -52,9 +52,10 @@
       const existente = snap.exists ? snap.data() : null;
       if (existente && existente.bipado_fisicamente === true) return 'ignorado';
       const dadosImportacao = { ...dados, atualizado_em: now(), importado_em: now() };
+      delete dadosImportacao.endereco;
       if (existente) {
         if (existente.motorista) delete dadosImportacao.motorista;
-        ['rota', 'motivo_sistematico', 'motorista', 'endereco', 'cidade'].forEach(campo => {
+        ['rota', 'motivo_sistematico', 'motorista', 'cidade'].forEach(campo => {
           if (!dadosImportacao[campo]) delete dadosImportacao[campo];
         });
       }
@@ -152,6 +153,8 @@
       const cidadeRegistrada = cidadeInformada || (snap.exists && snap.data().cidade) || null;
       if (cidadeInformada) dados.cidade = cidadeInformada;
       else delete dados.cidade;
+      const precisaDevolucao = snap.exists && Number(snap.data().tentativa_numero) >= 3;
+      if (precisaDevolucao) { dados.precisa_devolucao = true; dados.precisa_devolucao_em = now(); }
       if (!snap.exists) dados.criado_em = now();
       else delete dados.criado_em;
       transaction.set(ref, dados, { merge: true });
@@ -160,13 +163,13 @@
         status_anterior: statusAnterior,
         status_novo: dados.status || null, operador: operador ? operador.uid : null,
         operador_nome: operador ? operador.nome : null, data_hora: now(),
-        detalhes: { motivo_sistematico: dados.motivo_sistematico, motivo_real: dados.motivo_real, motorista: dados.motorista, cidade: cidadeRegistrada, tentativa_reversao: dados.tentativa_reversao }
+        detalhes: { motivo_sistematico: dados.motivo_sistematico, motivo_real: dados.motivo_real, motorista: dados.motorista, cidade: cidadeRegistrada, tentativa_reversao: dados.tentativa_reversao, tentativa_numero: snap.exists ? (snap.data().tentativa_numero ?? null) : null, ...(precisaDevolucao ? { precisa_devolucao: true, precisa_devolucao_em: dados.precisa_devolucao_em } : {}) }
       });
-      return cidadeRegistrada;
+      return { cidade: cidadeRegistrada, tentativa_numero: snap.exists ? (snap.data().tentativa_numero ?? null) : null, precisa_devolucao: !!precisaDevolucao };
     });
   }
 
-  async function registrarSegundaTentativa(id, dados, operador) {
+  async function registrarTentativa(id, dados, operador) {
     const motorista = String(dados.motorista || '').trim();
     const dataRota = String(dados.data_rota || '').trim();
     const transportadora = dados.transportadora;
@@ -177,12 +180,21 @@
     const eventoRef = col.historico().doc();
     return db.runTransaction(async transaction => {
       const snap = await transaction.get(ref);
-      if (!snap.exists || snap.data().status !== STATUS.NO_PISO) throw new Error('Somente pacotes No Piso podem sair para 2ª tentativa.');
-      const alteracoes = { status: STATUS.MOTORISTA_2TENT, motorista, data_rota: dataRota, transportadora, tentativa_numero: 2, segunda_tentativa_em: now(), segunda_tentativa_operador: operador ? operador.uid : null, segunda_tentativa_operador_nome: operador ? operador.nome : null, bipado_fisicamente: true, atualizado_em: now() };
+      if (!snap.exists) throw new Error('Pacote não encontrado.');
+      const atual = snap.data();
+      const numeroAtual = Number(atual.tentativa_numero || 1);
+      if (!Number.isInteger(numeroAtual) || numeroAtual < 1) throw new Error('Número de tentativas inválido no cadastro.');
+      if (numeroAtual >= 3) throw new Error('Limite de 3 tentativas atingido — enviar para devolução');
+      if (atual.status !== STATUS.NO_PISO) throw new Error('Somente pacotes No Piso podem sair para nova tentativa.');
+      const numero = numeroAtual + 1;
+      if (dados.tentativa_numero != null && Number(dados.tentativa_numero) !== numero) throw new Error('A tentativa do pacote mudou. Bipe novamente antes de confirmar.');
+      const prefixo = numero === 2 ? 'segunda_tentativa' : 'terceira_tentativa';
+      const dataHora = now();
+      const alteracoes = { status: numero === 2 ? STATUS.MOTORISTA_2TENT : STATUS.MOTORISTA_3TENT, motorista, data_rota: dataRota, transportadora, tentativa_numero: numero, ultima_tentativa_em: dataHora, ultima_tentativa_operador: operador ? operador.uid : null, ultima_tentativa_operador_nome: operador ? operador.nome : null, [prefixo + '_em']: dataHora, [prefixo + '_operador']: operador ? operador.uid : null, [prefixo + '_operador_nome']: operador ? operador.nome : null, bipado_fisicamente: true, atualizado_em: now() };
       if (rota) alteracoes.rota = rota;
       transaction.set(ref, alteracoes, { merge: true });
-      transaction.set(eventoRef, { tipo: 'segunda_tentativa', id_pacote: normalizeId(id), status_anterior: snap.data().status, status_novo: STATUS.MOTORISTA_2TENT, operador: operador ? operador.uid : null, operador_nome: operador ? operador.nome : null, data_hora: now(), detalhes: { motorista, data_rota: dataRota, transportadora, rota: rota || null, observacao: observacao || null } });
-      return { id: normalizeId(id), ...snap.data(), ...alteracoes };
+      transaction.set(eventoRef, { tipo: 'tentativa_entrega', id_pacote: normalizeId(id), status_anterior: atual.status, status_novo: alteracoes.status, operador: operador ? operador.uid : null, operador_nome: operador ? operador.nome : null, data_hora: dataHora, detalhes: { tentativa_numero: numero, motorista, data_rota: dataRota, transportadora, rota: rota || null, observacao: observacao || null } });
+      return { id: normalizeId(id), ...atual, ...alteracoes };
     });
   }
 
@@ -373,7 +385,7 @@
 
   window.DB = {
     STATUS, col,
-    getPacote, getPacotes, listPacotes, upsertPacote, importarPacote, deletePacote, deletePacotesByIds, clearCollection, setStatus, registrarFisico, registrarSegundaTentativa,
+    getPacote, getPacotes, listPacotes, upsertPacote, importarPacote, deletePacote, deletePacotesByIds, clearCollection, setStatus, registrarFisico, registrarTentativa,
     addHistorico, operadoresRegistroFisico, historicoPacote, listHistorico, deleteHistorico, deleteHistoricoByIds,
     createDevolucao, getDevolucao, listDevolucoes, updateDevolucao, deleteDevolucao,
     getUsuario, listUsuarios, updateUsuario, ensureUsuario, addComprovante

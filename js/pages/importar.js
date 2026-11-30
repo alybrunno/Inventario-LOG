@@ -130,7 +130,7 @@
         let criados = 0, atualizados = 0, ignorados = 0;
         for (const p of preview) {
           const r = p.row;
-          const dados = { id_pacote: p.id, rota: r.ROTA || '', motivo_sistematico: p.motivoSistematico, motorista: p.motorista, ...(Object.prototype.hasOwnProperty.call(r, 'ENDERECO') ? { endereco: r.ENDERECO } : {}), cidade: p.cidade, status_csv: p.statusCsv, data_rota: dataRota, transportadora, operador_importacao: operador.uid, operador_importacao_nome: operador.nome };
+          const dados = { id_pacote: p.id, rota: r.ROTA || '', motivo_sistematico: p.motivoSistematico, motorista: p.motorista, cidade: p.cidade, status_csv: p.statusCsv, data_rota: dataRota, transportadora, operador_importacao: operador.uid, operador_importacao_nome: operador.nome };
           const resultado = await DB.importarPacote(p.id, dados, p.statusCsv, { motivoReal: p.motivoAlterado, motivo_real: p.motivoReal.trim(), reversao: p.reversaoAlterada, tentativa_reversao: p.reversao === 'sim' ? true : p.reversao === 'nao' ? false : null });
           if (resultado === 'criado') criados++;
           else if (resultado === 'ignorado') ignorados++;

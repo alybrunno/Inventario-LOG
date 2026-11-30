@@ -9,9 +9,9 @@
   async function render(container) {
     const sessao = [];
     let sequencia = 0;
-    container.innerHTML = `<h2 class="page-title">2ª Tentativa</h2>
+    container.innerHTML = `<h2 class="page-title">Nova Tentativa</h2>
       <div class="row"><div class="card"><h3>Bipar pacote</h3><div id="segunda-scanner"></div></div>
-      <div class="card"><h3>Saída para 2ª tentativa</h3><div id="segunda-form"><p class="empty">Bipe um pacote No Piso para começar.</p></div></div></div>
+      <div class="card"><h3>Saída para nova tentativa</h3><div id="segunda-form"><p class="empty">Bipe um pacote No Piso para começar.</p></div></div></div>
       <div class="card"><h3>Enviados nesta sessão <span class="pill-count" id="segunda-count">0</span></h3><div id="segunda-list"><p class="empty">Nenhum pacote enviado ainda.</p></div></div>`;
 
     Scanner.mount($('#segunda-scanner', container), async id => {
@@ -23,18 +23,35 @@
       try {
         const pacote = await DB.getPacote(id);
         if (atual !== sequencia) return;
-        if (!pacote || pacote.status !== S.NO_PISO) {
-          area.innerHTML = '<p>Somente pacotes com status Pacote No Piso podem sair para 2ª tentativa.</p>';
+        if (!pacote) {
+          area.innerHTML = '<p>Pacote não encontrado.</p>';
           beep(false);
           return;
         }
-        area.innerHTML = `<p><b>Pacote:</b> ${escapeHtml(id)} ${statusBadge(pacote.status)}</p><form id="segunda-dados">
+        const numeroAtual = Number(pacote.tentativa_numero || 1);
+        if (numeroAtual >= 3) {
+          area.innerHTML = `<p><b>Pacote:</b> ${escapeHtml(id)} ${statusBadge(pacote.status)}</p><div class="aviso-devolucao" role="alert">Limite de 3 tentativas atingido — enviar para devolução<br><span class="badge badge-devolucao">Enviar para devolução</span></div><p>Tentativas: ${escapeHtml(pacote.tentativa_numero)}</p>`;
+          beep(false);
+          return;
+        }
+        if (!Number.isInteger(numeroAtual) || numeroAtual < 1) {
+          area.innerHTML = '<p>Número de tentativas inválido no cadastro.</p>';
+          beep(false);
+          return;
+        }
+        if (pacote.status !== S.NO_PISO) {
+          area.innerHTML = '<p>Somente pacotes com status Pacote No Piso podem sair para nova tentativa.</p>';
+          beep(false);
+          return;
+        }
+        const numero = numeroAtual + 1;
+        area.innerHTML = `<p><b>Pacote:</b> ${escapeHtml(id)} ${statusBadge(pacote.status)}</p><p><b>Próxima saída: ${numero}ª tentativa</b></p><form id="segunda-dados">
           <label>Motorista <input id="segunda-motorista" required /></label>
           <label>Data da rota <input id="segunda-data" type="date" required value="${hoje()}" /></label>
           <label>Transportadora <select id="segunda-transp" required><option value="">Selecione</option><option value="LOG SERVIÇOS">LOG SERVIÇOS</option><option value="MELI EXTRA">MELI EXTRA</option></select></label>
           <label>Rota (opcional) <input id="segunda-rota" /></label>
           <label>Observação (opcional) <textarea id="segunda-observacao"></textarea></label>
-          <button class="btn btn-primary btn-block" type="submit">Confirmar saída para 2ª tentativa</button></form>`;
+          <button class="btn btn-primary btn-block" type="submit">Confirmar saída para ${numero}ª tentativa</button></form>`;
         const form = $('#segunda-dados', area);
         $('#segunda-transp', form).value = ['LOG SERVIÇOS', 'MELI EXTRA'].includes(pacote.transportadora) ? pacote.transportadora : '';
         form.addEventListener('submit', async event => {
@@ -43,8 +60,9 @@
           if (botao.disabled) return;
           botao.disabled = true;
           try {
-            const salvo = await DB.registrarSegundaTentativa(id, { motorista: $('#segunda-motorista', form).value, data_rota: $('#segunda-data', form).value, transportadora: $('#segunda-transp', form).value, rota: $('#segunda-rota', form).value, observacao: $('#segunda-observacao', form).value }, Auth.current());
-            sessao.push({ ...salvo, segunda_tentativa_em: new Date() });
+            const salvo = await DB.registrarTentativa(id, { tentativa_numero: numero, motorista: $('#segunda-motorista', form).value, data_rota: $('#segunda-data', form).value, transportadora: $('#segunda-transp', form).value, rota: $('#segunda-rota', form).value, observacao: $('#segunda-observacao', form).value }, Auth.current());
+            const instante = new Date();
+            sessao.push({ ...salvo, ultima_tentativa_em: instante, [numero === 2 ? 'segunda_tentativa_em' : 'terceira_tentativa_em']: instante });
             $('#segunda-count', container).textContent = sessao.length;
             const lista = $('#segunda-list', container);
             lista.innerHTML = '';
@@ -54,7 +72,7 @@
               lista.appendChild(linha);
             });
             if (atual === sequencia) area.innerHTML = '<p class="empty">Bipe o próximo pacote.</p>';
-            beep(true); toast(`Pacote ${id} enviado para 2ª tentativa.`, 'ok');
+            beep(true); toast(`Pacote ${id} enviado para ${numero}ª tentativa.`, 'ok');
           } catch (e) { beep(false); toast('Erro ao registrar saída: ' + (e.message || e), 'error'); }
           finally { botao.disabled = false; }
         });

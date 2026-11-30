@@ -13,10 +13,10 @@
 
   function resumo(pacote) {
     const campos = Object.fromEntries(pacoteCampos(pacote));
-    return `<div class="pacote-secao-header"><div><h3>Estado atual</h3><p>Informações atuais, não um retrato das movimentações anteriores.</p></div></div><div class="pacote-resumo-grid">
+    return `<div class="pacote-secao-header"><div><h3>Estado atual</h3><p>Informações atuais, não um retrato das movimentações anteriores.</p></div></div>${pacote.precisa_devolucao === true && pacote.status === U.STATUS.NO_PISO ? '<div class="aviso-devolucao"><span class="badge badge-devolucao">Enviar para devolução</span></div>' : ''}<div class="pacote-resumo-grid">
       ${grupo('Operação', [['Motorista', campos.Motorista], ['Transportadora', campos.Transportadora], ['Rota', campos.Rota], ['Data da rota', campos['Data da rota']]])}
-      ${grupo('Motivos e tentativa', [['Motivo sistemático', campos['Motivo sistemático']], ['Motivo real', campos['Motivo real']], ['Confirmação de tentativa de entrega, contato ou comprovação', booleano(pacote.tentativa_reversao)]])}
-      ${grupo('Endereço', [['Endereço', campos.Endereço], ['Cidade', campos.Cidade]])}
+      ${grupo('Motivos e tentativa', [['Motivo sistemático', campos['Motivo sistemático']], ['Motivo real', campos['Motivo real']], ['Tentativas', campos['Número da tentativa']], ['Confirmação de tentativa de entrega, contato ou comprovação', booleano(pacote.tentativa_reversao)]])}
+      ${grupo('Localidade', [['Cidade', campos.Cidade]])}
       ${grupo('Importação', [['Operador da importação', campos['Operador da importação']], ['Importado em', campos['Importado em']]])}
       </div><details class="pacote-detalhes"><summary>Ver todos os dados do pacote</summary><dl class="pacote-detalhes-grid">${pacoteCampos(pacote).map(([rotulo, valor]) => campo(rotulo, valor)).join('')}</dl></details>`;
   }
@@ -26,6 +26,7 @@
     if (evento.tipo === 'devolucao') {
       return ({ incluido_devolucao: 'Inclusão em devolução', nova_devolucao_bip_fora: 'Inclusão em nova devolução', conferido_devolvido: 'Conferência de devolução', faltante: 'Pacote faltante na devolução' })[acao] || 'Devolução';
     }
+    if (evento.tipo === 'tentativa_entrega') return evento.detalhes && [2, 3].includes(Number(evento.detalhes.tentativa_numero)) ? `Saída para ${Number(evento.detalhes.tentativa_numero)}ª tentativa` : 'Saída para tentativa de entrega';
     return ({ importacao_sistematica: 'Importação CSV', registro_fisico: 'Registro físico', segunda_tentativa: 'Saída para 2ª tentativa', atualizacao_lote: 'Atualização em lote', exclusao: 'Exclusão', insucesso: 'Insucesso' })[evento.tipo] || texto(evento.tipo);
   }
 
@@ -38,8 +39,10 @@
         if (Object.prototype.hasOwnProperty.call(dados, chave)) campos.push([rotulo, dados[chave]]);
       });
       if (Object.prototype.hasOwnProperty.call(dados, 'tentativa_reversao')) campos.push(['Confirmação de tentativa', booleano(dados.tentativa_reversao)]);
+      if (dados.tentativa_numero != null) campos.push(['Tentativas', dados.tentativa_numero]);
+      if (dados.precisa_devolucao === true) campos.push(['Aviso', 'Enviar para devolução']);
     }
-    if (evento.tipo === 'segunda_tentativa') {
+    if (evento.tipo === 'segunda_tentativa' || evento.tipo === 'tentativa_entrega') {
       [['motorista', 'Motorista'], ['data_rota', 'Data da rota'], ['transportadora', 'Transportadora'], ['rota', 'Rota'], ['observacao', 'Observação']].forEach(([chave, rotulo]) => {
         if (Object.prototype.hasOwnProperty.call(dados, chave)) campos.push([rotulo, chave === 'data_rota' ? U.fmtDate(dados[chave]) : dados[chave]]);
       });

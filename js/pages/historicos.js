@@ -77,7 +77,7 @@
     }
 
     const tipoLabel = {
-      importacao_sistematica: 'Importação', registro_fisico: 'Reg. Físico',
+      importacao_sistematica: 'Importação', registro_fisico: 'Reg. Físico', tentativa_entrega: 'Tentativa de entrega', segunda_tentativa: '2ª tentativa',
       devolucao: 'Devolução', atualizacao_lote: 'Lote', exclusao: 'Exclusão'
     };
 
@@ -93,7 +93,7 @@
         <td>${r.status_anterior ? statusBadge(r.status_anterior) : '—'}</td>
         <td>${r.status_novo ? statusBadge(r.status_novo) : '—'}</td>
         <td>${escapeHtml(r.operador_nome || r.operador || '—')}</td>
-        <td class="small muted">${escapeHtml(det)}</td>
+        <td class="small muted">${det ? `<details><summary>Dados do evento</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(det)}</pre></details>` : '—'}</td>
         <td></td>`;
       if (Auth.canDelete()) {
         const cell = tr.lastElementChild;

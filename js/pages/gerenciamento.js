@@ -11,6 +11,8 @@
   const TIPO_LABEL = {
     importacao_sistematica: 'Importação',
     registro_fisico: 'Reg. Físico',
+    tentativa_entrega: 'Tentativa de entrega',
+    segunda_tentativa: '2ª tentativa',
     insucesso: 'Insucesso físico',
     insucesso_fisico: 'Insucesso físico',
     importacao: 'Importação',
@@ -36,10 +38,8 @@
       <div class="card">
         <h3>🗑 Apagar pacotes por status</h3>
         <p class="muted small">Abre a lista de pacotes do status escolhido para você selecionar quais apagar.</p>
-        <div class="row-actions" style="flex-wrap:wrap;gap:.5rem;margin-top:.6rem">
-          <button class="btn btn-danger btn-sm" data-status="${escapeHtml(S.ENTREGUE)}">Apagar Entregues</button>
-          <button class="btn btn-danger btn-sm" data-status="${escapeHtml(S.RESOLVIDO)}">Apagar Resolvidos</button>
-          <button class="btn btn-danger btn-sm" data-status="${escapeHtml(S.DEVOLVIDO)}">Apagar Devolvidos</button>
+        <div class="row-actions" style="display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.6rem">
+          ${U.STATUS_ORDER.map(status => `<button class="btn btn-danger btn-sm" style="white-space:normal" data-status="${escapeHtml(status)}">Apagar ${escapeHtml(status)}</button>`).join('')}
         </div>
       </div>
 
@@ -282,7 +282,7 @@
               const atual = r.id_pacote ? (!atuais ? 'Consulta atual indisponível' : atuais.has(r.id_pacote) ? 'Estado atual (não é o evento): ' + U.pacoteDetalhes(atuais.get(r.id_pacote)) : 'Pacote atual não encontrado') : '';
               const acao = r.status_anterior || r.status_novo
                 ? `${r.status_anterior || '—'} → ${r.status_novo || '—'}`
-                : (det || '—');
+                : '—';
               return `
               <tr>
                 <td><input type="checkbox" class="ger-chk" value="${escapeHtml(r.id)}" /></td>
@@ -290,7 +290,7 @@
                 <td>${escapeHtml(TIPO_LABEL[r.tipo] || r.tipo)}</td>
                 <td class="mono">${escapeHtml(r.id_pacote || '—')}${atual}</td>
                 <td>${escapeHtml(r.operador_nome || r.operador || '—')}</td>
-                <td class="small muted">${escapeHtml(acao)}${det && acao !== det ? '<br>Dados do evento: ' + escapeHtml(det) : ''}</td>
+                <td class="small muted">${escapeHtml(acao)}${det ? `<details><summary>Dados do evento</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">${escapeHtml(det)}</pre></details>` : ''}</td>
               </tr>`;
             }).join('')}
           </tbody>

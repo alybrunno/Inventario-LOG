@@ -8,6 +8,7 @@
     COM_DRIVER: 'Pacote Com Driver',
     NO_PISO: 'Pacote No Piso',
     MOTORISTA_2TENT: 'Pacote Com Motorista 2ª Tentativa',
+    MOTORISTA_3TENT: 'Pacote Com Motorista 3ª Tentativa',
     AGUARDANDO_DEV: 'Pacote Aguardando Devolução',
     DEV_2TENT: 'Aguardando Devolução 2ª Tentativa',
     DEVOLVIDO: 'Pacote Devolvido',
@@ -16,7 +17,7 @@
   };
 
   const STATUS_ORDER = [
-    STATUS.EM_ROTA, STATUS.COM_DRIVER, STATUS.NO_PISO, STATUS.MOTORISTA_2TENT,
+    STATUS.EM_ROTA, STATUS.COM_DRIVER, STATUS.NO_PISO, STATUS.MOTORISTA_2TENT, STATUS.MOTORISTA_3TENT,
     STATUS.AGUARDANDO_DEV, STATUS.DEV_2TENT, STATUS.DEVOLVIDO,
     STATUS.ENTREGUE, STATUS.RESOLVIDO
   ];
@@ -29,6 +30,7 @@
     [STATUS.COM_DRIVER]: 'st-com-driver',
     [STATUS.NO_PISO]: 'st-no-piso',
     [STATUS.MOTORISTA_2TENT]: 'st-motorista-2tent',
+    [STATUS.MOTORISTA_3TENT]: 'st-motorista-3tent',
     [STATUS.AGUARDANDO_DEV]: 'st-aguardando',
     [STATUS.DEV_2TENT]: 'st-2tent',
     [STATUS.DEVOLVIDO]: 'st-devolvido',
@@ -192,14 +194,15 @@
     return [
       ['ID pacote', texto(p.id || p.id_pacote)], ['Status atual', texto(p.status)], ['Rota', texto(p.rota)],
       ['Motorista', texto(p.motorista)], ['Transportadora', texto(p.transportadora)], ['Cidade', texto(p.cidade)],
-      ['Endereço', texto(p.endereco)], ['Status CSV', texto(p.status_csv)], ['Motivo sistemático', texto(p.motivo_sistematico)],
+      ['Status CSV', texto(p.status_csv)], ['Motivo sistemático', texto(p.motivo_sistematico)],
       ['Motivo real', texto(p.motivo_real)], ['Tentativa de reversão', booleano(p.tentativa_reversao)],
       ['Bipado fisicamente', booleano(p.bipado_fisicamente)], ['Operador da importação', texto(p.operador_importacao_nome)],
       ['UID importação', texto(p.operador_importacao)], ['Data da rota', data(p.data_rota)], ['Importado em', instante(p.importado_em)],
       ['Operador do último registro físico (histórico)', texto(fisico && fisico.nome)], ['UID do registro físico', texto(fisico && fisico.uid)],
-      ['Devolução', texto(p.devolucao_id)], ['Número da tentativa', texto(p.tentativa_numero)],
+      ['Devolução', texto(p.devolucao_id)], ['Número da tentativa', texto(p.tentativa_numero)], ['Precisa de devolução', booleano(p.precisa_devolucao)], ['Sinalizado para devolução em', instante(p.precisa_devolucao_em)],
+      ['Última tentativa em', instante(p.ultima_tentativa_em)], ['Operador da última tentativa', texto(p.ultima_tentativa_operador_nome)], ['UID da última tentativa', texto(p.ultima_tentativa_operador)],
       ['Saída para 2ª tentativa em', instante(p.segunda_tentativa_em)], ['Operador da 2ª tentativa', texto(p.segunda_tentativa_operador_nome)],
-      ['UID da 2ª tentativa', texto(p.segunda_tentativa_operador)], ['Criado em', instante(p.criado_em)], ['Atualizado em', instante(p.atualizado_em)]
+      ['UID da 2ª tentativa', texto(p.segunda_tentativa_operador)], ['Saída para 3ª tentativa em', instante(p.terceira_tentativa_em)], ['Operador da 3ª tentativa', texto(p.terceira_tentativa_operador_nome)], ['UID da 3ª tentativa', texto(p.terceira_tentativa_operador)], ['Criado em', instante(p.criado_em)], ['Atualizado em', instante(p.atualizado_em)]
     ];
   }
 
@@ -209,7 +212,7 @@
   }
 
   function pacoteDetalhes(p) {
-    return `<div>${pacoteLink(p.id || p.id_pacote)}</div><details><summary>Dados completos: ${escapeHtml(p.id || p.id_pacote || 'Não informado')}</summary><div style="white-space:normal;overflow-wrap:anywhere">${pacoteCampos(p).map(([nome, valor]) => `<div><b>${escapeHtml(nome)}:</b> ${escapeHtml(valor)}</div>`).join('')}</div></details>`;
+    return `<div>${pacoteLink(p.id || p.id_pacote)} ${p.precisa_devolucao === true && p.status === STATUS.NO_PISO ? '<span class="badge badge-devolucao">Enviar para devolução</span>' : ''}</div><details><summary>Dados completos: ${escapeHtml(p.id || p.id_pacote || 'Não informado')}</summary><div style="white-space:normal;overflow-wrap:anywhere">${pacoteCampos(p).map(([nome, valor]) => `<div><b>${escapeHtml(nome)}:</b> ${escapeHtml(valor)}</div>`).join('')}</div></details>`;
   }
 
   async function enriquecerPacotes(pacotes) {

@@ -49,6 +49,7 @@
       pacote = { id, id_pacote: id, status: null, motivo_sistematico: '', motorista: '', _novo: true };
     }
     if (!pacote._novo) [pacote] = await U.enriquecerPacotes([pacote]);
+    if (Number(pacote.tentativa_numero) >= 3) beep(false);
     showForm(container, pacote);
   }
 
@@ -58,7 +59,9 @@
     const info = el('div', { class: 'card', style: 'box-shadow:none;border:1px solid var(--c-border);margin-bottom:.8rem' });
     info.innerHTML = `<div><b>Pacote:</b> <span class="mono">${escapeHtml(pacote.id)}</span></div>
       <div><b>Status atual:</b> ${pacote.status ? statusBadge(pacote.status) : '<i>novo</i>'}</div>
-      <div><b>Rota:</b> ${escapeHtml(pacote.rota || '—')} &nbsp; <b>Cidade:</b> ${escapeHtml(pacote.cidade || '—')}</div>${U.pacoteDetalhes(pacote)}`;
+      <div><b>Rota:</b> ${escapeHtml(pacote.rota || '—')} &nbsp; <b>Cidade:</b> ${escapeHtml(pacote.cidade || '—')}</div>
+      <div><b>Tentativas:</b> ${escapeHtml(pacote.tentativa_numero ?? 'Não informado')}</div>
+      ${Number(pacote.tentativa_numero) >= 3 ? '<div class="aviso-devolucao" role="alert">ATENÇÃO: 3 tentativas esgotadas — separar para DEVOLUÇÃO<br><span class="badge badge-devolucao">Enviar para devolução</span></div>' : ''}${U.pacoteDetalhes(pacote)}`;
     formArea.appendChild(info);
 
     const form = el('form');
@@ -68,7 +71,7 @@
         <input type="text" id="f-motsis" value="${escapeHtml(pacote.motivo_sistematico || '')}" />
       </label>
       <label>Motivo real (conferência)
-        <input type="text" id="f-motreal" value="${escapeHtml(pacote.motivo_real || '')}" placeholder="Ex: endereço errado" />
+        <input type="text" id="f-motreal" value="${escapeHtml(pacote.motivo_real || '')}" placeholder="Ex: cliente ausente" />
       </label>
       <label>Motorista
         <input type="text" id="f-motorista" value="${escapeHtml(pacote.motorista || '')}" />
@@ -113,14 +116,20 @@
     const seletorStatus = $('#f-status-anterior', form);
     const statusAnterior = seletorStatus ? seletorStatus.value : null;
     if (seletorStatus && !statusAnterior) { toast('Informe o status anterior.', 'warn'); return; }
-    let cidadeRegistrada;
-    try { cidadeRegistrada = await DB.registrarFisico(pacote.id, extra, operador, statusAnterior); }
+    let resultado;
+    try { resultado = await DB.registrarFisico(pacote.id, extra, operador, statusAnterior); }
     catch (e) { toast('Erro ao registrar: ' + (e.message || e), 'error'); return; }
 
-    sessao.push({ ...pacote, ...extra, cidade: cidadeRegistrada, id: pacote.id, _registroFisico: operador ? { nome: operador.nome, uid: operador.uid } : null });
-    beep(true);
-    toast(`Pacote ${pacote.id} → No Piso.`, 'ok');
-    $('#form-area', container).innerHTML = '<p class="empty">Bipe o próximo pacote.</p>';
+    sessao.push({ ...pacote, ...extra, cidade: resultado.cidade, tentativa_numero: resultado.tentativa_numero, ...(resultado.precisa_devolucao ? { precisa_devolucao: true } : {}), id: pacote.id, _registroFisico: operador ? { nome: operador.nome, uid: operador.uid } : null });
+    if (resultado.precisa_devolucao) {
+      beep(false);
+      toast('ATENÇÃO: 3 tentativas esgotadas — separar para DEVOLUÇÃO', 'error', 7000);
+      $('#form-area', container).innerHTML = '<div class="aviso-devolucao" role="alert">ATENÇÃO: 3 tentativas esgotadas — separar para DEVOLUÇÃO<br><span class="badge badge-devolucao">Enviar para devolução</span></div><p class="empty">Bipe o próximo pacote.</p>';
+    } else {
+      beep(true);
+      toast(`Pacote ${pacote.id} → No Piso.`, 'ok');
+      $('#form-area', container).innerHTML = '<p class="empty">Bipe o próximo pacote.</p>';
+    }
     renderSessao(container);
   }
 

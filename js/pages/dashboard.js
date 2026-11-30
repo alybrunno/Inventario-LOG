@@ -5,7 +5,8 @@
   const { el, statusBadge, STATUS_ORDER, FINALIZADOS, daysBetween, escapeHtml, modal } = window.U;
 
   // Pacotes pendentes que precisam de atenção (card "Total de pacotes").
-  const PENDENTES_TOTAL = [U.STATUS.EM_ROTA, U.STATUS.COM_DRIVER, U.STATUS.NO_PISO, U.STATUS.MOTORISTA_2TENT];
+  const PENDENTES_TOTAL = [U.STATUS.EM_ROTA, U.STATUS.COM_DRIVER, U.STATUS.NO_PISO, U.STATUS.MOTORISTA_2TENT, U.STATUS.MOTORISTA_3TENT];
+  const precisaDevolucao = pacote => pacote.precisa_devolucao === true && pacote.status === U.STATUS.NO_PISO;
 
   let allPacotes = [];
   let listModal = null;
@@ -43,7 +44,7 @@
     const motivosReais = agruparMotivos(pacotes, 'motivo_real');
 
     // Total = apenas pacotes PENDENTES que precisam de atenção:
-    // Em Rota + Pacote Com Driver + Pacote No Piso + Motorista 2ª Tentativa.
+    // Em Rota + Pacote Com Driver + Pacote No Piso + Motorista 2ª e 3ª Tentativa.
     // Não inclui status de devolução nem finalizados.
     const pendentes = pacotes.filter(p => PENDENTES_TOTAL.includes(p.status));
     const total = pendentes.length;
@@ -59,6 +60,7 @@
         <div class="stat warn clickable" data-filter="ativos"><div class="num">${totalAtivos}</div><div class="lbl">Ativos (em aberto)</div></div>
         <div class="stat ok clickable" data-filter="finalizados"><div class="num">${finalizados}</div><div class="lbl">Finalizados</div></div>
         <div class="stat danger clickable" data-filter="atraso" data-faixa="d15"><div class="num">${faixas.d15}</div><div class="lbl">Atraso 15+ dias</div></div>
+        <div class="stat danger clickable" data-filter="precisa-devolucao"><div class="num">${pacotes.filter(precisaDevolucao).length}</div><div class="lbl">Precisam ir para devolução</div></div>
       </div>
 
       <div class="card">
@@ -130,6 +132,10 @@
         list = allPacotes.filter(p => p.status === U.STATUS.ENTREGUE || p.status === U.STATUS.RESOLVIDO);
         title = 'Finalizados';
         break;
+      case 'precisa-devolucao':
+        list = allPacotes.filter(precisaDevolucao);
+        title = 'Precisam ir para devolução';
+        break;
       case 'status':
         list = allPacotes.filter(p => p.status === valor);
         title = valor;
@@ -180,7 +186,7 @@
   function openListModal(title, list) {
     const sorted = list.slice().sort((a, b) => String(a.id).localeCompare(String(b.id)));
     const headers = U.pacoteCampos({}).map(([label]) => label);
-    const rows = sorted.map(p => `<tr class="pacote-row" data-pacote="${escapeHtml(p.id)}">${U.pacoteCampos(p).map(([, valor], index) => `<td style="white-space:normal;overflow-wrap:anywhere;min-width:140px">${index === 0 ? U.pacoteLink(p.id) : escapeHtml(valor)}</td>`).join('')}</tr>`).join('');
+    const rows = sorted.map(p => `<tr class="pacote-row" data-pacote="${escapeHtml(p.id)}">${U.pacoteCampos(p).map(([, valor], index) => `<td style="white-space:normal;overflow-wrap:anywhere;min-width:140px">${index === 0 ? U.pacoteLink(p.id) + (precisaDevolucao(p) ? ' <span class="badge badge-devolucao">Enviar para devolução</span>' : '') : escapeHtml(valor)}</td>`).join('')}</tr>`).join('');
 
     const body = el('div');
     body.innerHTML = `

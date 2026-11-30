@@ -141,9 +141,13 @@
   async function registrarFisico(id, extra, operador) {
     const ref = col.pacotes().doc(normalizeId(id));
     const eventoRef = col.historico().doc();
-    await db.runTransaction(async transaction => {
+    return db.runTransaction(async transaction => {
       const snap = await transaction.get(ref);
       const dados = { ...extra, atualizado_em: now() };
+      const cidadeInformada = typeof dados.cidade === 'string' ? dados.cidade.trim() : '';
+      const cidadeRegistrada = cidadeInformada || (snap.exists && snap.data().cidade) || null;
+      if (cidadeInformada) dados.cidade = cidadeInformada;
+      else delete dados.cidade;
       if (!snap.exists) dados.criado_em = now();
       else delete dados.criado_em;
       transaction.set(ref, dados, { merge: true });
@@ -152,8 +156,9 @@
         status_anterior: snap.exists ? snap.data().status || null : null,
         status_novo: dados.status || null, operador: operador ? operador.uid : null,
         operador_nome: operador ? operador.nome : null, data_hora: now(),
-        detalhes: { motivo_sistematico: dados.motivo_sistematico, motivo_real: dados.motivo_real, motorista: dados.motorista, tentativa_reversao: dados.tentativa_reversao }
+        detalhes: { motivo_sistematico: dados.motivo_sistematico, motivo_real: dados.motivo_real, motorista: dados.motorista, cidade: cidadeRegistrada, tentativa_reversao: dados.tentativa_reversao }
       });
+      return cidadeRegistrada;
     });
   }
 

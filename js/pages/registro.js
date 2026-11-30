@@ -72,6 +72,9 @@
       <label>Motorista
         <input type="text" id="f-motorista" value="${escapeHtml(pacote.motorista || '')}" />
       </label>
+      <label>Cidade
+        <input type="text" id="f-cidade" value="${escapeHtml(pacote.cidade || '')}" />
+      </label>
       <label>Tentou entregar? (tentativa de reversão)
         <select id="f-reversao">
           <option value="">Selecione</option>
@@ -92,6 +95,7 @@
     const motsis = $('#f-motsis', form).value.trim();
     const motreal = $('#f-motreal', form).value.trim();
     const motorista = $('#f-motorista', form).value.trim();
+    const cidade = $('#f-cidade', form).value.trim();
     const reversaoVal = $('#f-reversao', form).value;
     const operador = Auth.current();
 
@@ -100,13 +104,14 @@
       motivo_sistematico: motsis,
       motivo_real: motreal,
       motorista,
+      cidade,
       tentativa_reversao: reversaoVal === 'sim' ? true : (reversaoVal === 'nao' ? false : null),
       bipado_fisicamente: true,
       status: S.NO_PISO
     };
-    await DB.registrarFisico(pacote.id, extra, operador);
+    const cidadeRegistrada = await DB.registrarFisico(pacote.id, extra, operador);
 
-    sessao.push({ ...pacote, ...extra, id: pacote.id, _registroFisico: operador ? { nome: operador.nome, uid: operador.uid } : null });
+    sessao.push({ ...pacote, ...extra, cidade: cidadeRegistrada, id: pacote.id, _registroFisico: operador ? { nome: operador.nome, uid: operador.uid } : null });
     beep(true);
     toast(`Pacote ${pacote.id} → No Piso.`, 'ok');
     $('#form-area', container).innerHTML = '<p class="empty">Bipe o próximo pacote.</p>';
@@ -122,7 +127,7 @@
     sessao.forEach(s => {
       const item = el('div', { class: 'list-item' });
       item.innerHTML = `<span class="mono">${escapeHtml(s.id)}</span>
-        <span class="grow muted small">${escapeHtml(s.motorista || '—')} · ${escapeHtml(s.motivo_real || '—')}</span>
+        <span class="grow muted small">${escapeHtml(s.motorista || '—')} · ${escapeHtml(s.motivo_real || '—')} · Cidade: ${escapeHtml(s.cidade || '—')}</span>
         ${statusBadge(S.NO_PISO)} ${U.pacoteDetalhes(s)}`;
       list.appendChild(item);
     });

@@ -34,7 +34,7 @@
     const dados = evento.tipo === 'importacao_sistematica' && detalhes.dados_importados && typeof detalhes.dados_importados === 'object' ? detalhes.dados_importados : detalhes;
     const campos = [];
     if (evento.tipo === 'registro_fisico' || evento.tipo === 'importacao_sistematica') {
-      [['motorista', 'Motorista'], ['motivo_sistematico', 'Motivo sistemático'], ['motivo_real', 'Motivo real']].forEach(([chave, rotulo]) => {
+      [['motorista', 'Motorista'], ['cidade', 'Cidade'], ['motivo_sistematico', 'Motivo sistemático'], ['motivo_real', 'Motivo real']].forEach(([chave, rotulo]) => {
         if (Object.prototype.hasOwnProperty.call(dados, chave)) campos.push([rotulo, dados[chave]]);
       });
       if (Object.prototype.hasOwnProperty.call(dados, 'tentativa_reversao')) campos.push(['Confirmação de tentativa', booleano(dados.tentativa_reversao)]);

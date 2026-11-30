@@ -39,6 +39,8 @@
     });
     const topMotorista = topEntry(porMotorista);
     const topCidade = topEntry(porCidade);
+    const motivosSistematicos = agruparMotivos(pacotes, 'motivo_sistematico');
+    const motivosReais = agruparMotivos(pacotes, 'motivo_real');
 
     // Total = apenas pacotes PENDENTES que precisam de atenção:
     // Em Rota + Pacote Com Driver + Pacote No Piso.
@@ -72,6 +74,10 @@
           <div class="kv clickable" data-filter="atraso" data-faixa="d5"><span>⏱ 5+ dias</span><b>${faixas.d5}</b></div>
           <div class="kv clickable" data-filter="atraso" data-faixa="d15"><span>⏱ 15+ dias</span><b style="color:#d00000">${faixas.d15}</b></div>
           <p class="muted small" style="margin-top:.6rem">Contado de DATA_ROTA até hoje, apenas pacotes não finalizados.</p>
+          <h4 style="margin-top:1rem">Top 5 motivos sistemáticos</h4>
+          ${rankHtml(motivosSistematicos.contagens, 'motivo_sistematico', motivosSistematicos.rotulos)}
+          <h4 style="margin-top:1rem">Top 5 motivos reais</h4>
+          ${rankHtml(motivosReais.contagens, 'motivo_real', motivosReais.rotulos)}
         </div>
         <div class="card">
           <h3>Ofensores</h3>
@@ -135,6 +141,11 @@
       case 'cidade':
         list = allPacotes.filter(p => p.cidade === valor);
         title = 'Cidade: ' + valor;
+        break;
+      case 'motivo_sistematico':
+      case 'motivo_real':
+        list = allPacotes.filter(p => normalizarMotivo(p[filter]) === valor);
+        title = (filter === 'motivo_sistematico' ? 'Motivo sistemático: ' : 'Motivo real: ') + (node.querySelector('span')?.textContent || valor);
         break;
       case 'atraso':
         list = filterAtraso(faixa);
@@ -296,10 +307,25 @@
     for (const [k, v] of Object.entries(obj)) if (!best || v > best.v) best = { k, v };
     return best;
   }
-  function rankHtml(obj, filter) {
-    const arr = Object.entries(obj).sort((a, b) => b[1] - a[1]).slice(0, 5);
-    if (!arr.length) return '<p class="muted small">Sem dados.</p>';
-    return arr.map(([k, v]) => `<div class="kv clickable" data-filter="${filter}" data-valor="${escapeHtml(k)}"><span>${escapeHtml(k)}</span><b>${v}</b></div>`).join('');
+  function normalizarMotivo(valor) {
+    return typeof valor === 'string' ? valor.trim().replace(/\s+/g, ' ').toLocaleLowerCase('pt-BR') : '';
+  }
+
+  function agruparMotivos(pacotes, campo) {
+    const contagens = Object.create(null), rotulos = Object.create(null);
+    pacotes.forEach(pacote => {
+      const chave = normalizarMotivo(pacote[campo]);
+      if (!chave) return;
+      contagens[chave] = (contagens[chave] || 0) + 1;
+      if (!rotulos[chave]) rotulos[chave] = pacote[campo].trim().replace(/\s+/g, ' ');
+    });
+    return { contagens, rotulos };
+  }
+
+  function rankHtml(obj, filter, rotulos = null) {
+    const arr = Object.entries(obj).sort((a, b) => b[1] - a[1] || (rotulos ? a[0].localeCompare(b[0], 'pt-BR') || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0) : 0)).slice(0, 5);
+    if (!arr.length) return `<p class="muted small">${rotulos ? 'Nenhum motivo informado' : 'Sem dados.'}</p>`;
+    return arr.map(([k, v]) => `<div class="kv clickable" data-filter="${filter}" data-valor="${escapeHtml(k)}"><span${rotulos ? ' style="min-width:0;overflow-wrap:anywhere"' : ''}>${escapeHtml(rotulos ? rotulos[k] : k)}</span><b>${v}</b></div>`).join('');
   }
 
   Router.register('dashboard', { render });

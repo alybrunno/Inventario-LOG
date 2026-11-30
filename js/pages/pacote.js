@@ -26,7 +26,7 @@
     if (evento.tipo === 'devolucao') {
       return ({ incluido_devolucao: 'Inclusão em devolução', nova_devolucao_bip_fora: 'Inclusão em nova devolução', conferido_devolvido: 'Conferência de devolução', faltante: 'Pacote faltante na devolução' })[acao] || 'Devolução';
     }
-    return ({ importacao_sistematica: 'Importação CSV', registro_fisico: 'Registro físico', atualizacao_lote: 'Atualização em lote', exclusao: 'Exclusão', insucesso: 'Insucesso' })[evento.tipo] || texto(evento.tipo);
+    return ({ importacao_sistematica: 'Importação CSV', registro_fisico: 'Registro físico', segunda_tentativa: 'Saída para 2ª tentativa', atualizacao_lote: 'Atualização em lote', exclusao: 'Exclusão', insucesso: 'Insucesso' })[evento.tipo] || texto(evento.tipo);
   }
 
   function detalhesEvento(evento) {
@@ -38,6 +38,11 @@
         if (Object.prototype.hasOwnProperty.call(dados, chave)) campos.push([rotulo, dados[chave]]);
       });
       if (Object.prototype.hasOwnProperty.call(dados, 'tentativa_reversao')) campos.push(['Confirmação de tentativa', booleano(dados.tentativa_reversao)]);
+    }
+    if (evento.tipo === 'segunda_tentativa') {
+      [['motorista', 'Motorista'], ['data_rota', 'Data da rota'], ['transportadora', 'Transportadora'], ['rota', 'Rota'], ['observacao', 'Observação']].forEach(([chave, rotulo]) => {
+        if (Object.prototype.hasOwnProperty.call(dados, chave)) campos.push([rotulo, chave === 'data_rota' ? U.fmtDate(dados[chave]) : dados[chave]]);
+      });
     }
     if (evento.tipo === 'atualizacao_lote' && detalhes.status_aplicado != null) campos.push(['Status aplicado', detalhes.status_aplicado]);
     return campos.length ? `<dl class="pacote-evento-campos">${campos.map(([rotulo, valor]) => campo(rotulo, valor)).join('')}</dl>` : '';

@@ -5,7 +5,7 @@
   const { el, statusBadge, STATUS_ORDER, FINALIZADOS, daysBetween, escapeHtml, modal } = window.U;
 
   // Pacotes pendentes que precisam de atenção (card "Total de pacotes").
-  const PENDENTES_TOTAL = [U.STATUS.EM_ROTA, U.STATUS.COM_DRIVER, U.STATUS.NO_PISO];
+  const PENDENTES_TOTAL = [U.STATUS.EM_ROTA, U.STATUS.COM_DRIVER, U.STATUS.NO_PISO, U.STATUS.MOTORISTA_2TENT];
 
   let allPacotes = [];
   let listModal = null;
@@ -43,8 +43,8 @@
     const motivosReais = agruparMotivos(pacotes, 'motivo_real');
 
     // Total = apenas pacotes PENDENTES que precisam de atenção:
-    // Em Rota + Pacote Com Driver + Pacote No Piso.
-    // NÃO inclui: Entregue, Resolvido, Devolvido, Aguardando Devolução nem 2ª Tentativa.
+    // Em Rota + Pacote Com Driver + Pacote No Piso + Motorista 2ª Tentativa.
+    // Não inclui status de devolução nem finalizados.
     const pendentes = pacotes.filter(p => PENDENTES_TOTAL.includes(p.status));
     const total = pendentes.length;
     const totalAtivos = ativos.length;

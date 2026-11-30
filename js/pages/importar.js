@@ -33,7 +33,7 @@
       <div class="card" id="imp-preview-card" hidden>
         <h3>Prévia <span class="pill-count" id="imp-count">0</span></h3>
         <div id="imp-summary"></div>
-        <p class="muted small">Confirmação significa tentativa efetiva de entrega, contato ou comprovação; não significa nova entrega. Pacotes já bipados mantêm seu status atual. Campos não alterados preservam os dados operacionais existentes.</p>
+        <p class="muted small">Confirmação significa tentativa efetiva de entrega, contato ou comprovação; não significa nova entrega. Pacotes já registrados fisicamente serão ignorados integralmente. Campos não alterados preservam os dados operacionais existentes.</p>
         <div id="imp-preview-body" class="import-preview-list"></div>
       </div>`;
 
@@ -46,7 +46,7 @@
 
     function updateSummary() {
       const operador = Auth.current();
-      $('#imp-summary', container).innerHTML = `<p><b>Operador:</b> ${escapeHtml(operador ? operador.nome : '—')} (UID: ${escapeHtml(operador ? operador.uid : '—')}) · <b>Data da rota:</b> ${escapeHtml(fmtDate(dateInput.value))} · <b>Transportadora:</b> ${escapeHtml(carrierInput.value || 'Não selecionada')} · <b>Importação:</b> data e hora serão registradas ao processar.</p>`;
+      $('#imp-summary', container).innerHTML = `<p><b>Operador:</b> ${escapeHtml(operador ? operador.nome : '—')} (UID: ${escapeHtml(operador ? operador.uid : '—')}) · <b>Data da rota:</b> ${escapeHtml(fmtDate(dateInput.value))} · <b>Transportadora:</b> ${escapeHtml(carrierInput.value || 'Não selecionada')} · <b>Importação:</b> data e hora serão registradas ao processar.</p><p><b>Ignorados (já registrados fisicamente):</b> ${preview.filter(p => p.jaBipado).length}</p>`;
     }
     dateInput.addEventListener('change', updateSummary);
     carrierInput.addEventListener('change', updateSummary);
@@ -95,16 +95,18 @@
         body.innerHTML = '';
         preview.forEach(p => {
           const tr = el('article', { class: 'import-package' });
-          tr.innerHTML = `<div class="import-package-heading"><strong>Pacote ${escapeHtml(p.id)}</strong><span>${statusBadge(p.novoStatus)}${p.jaBipado ? ' *' : ''}</span></div><div class="import-package-info"><div><b>Status CSV:</b> ${escapeHtml(p.statusCsv || 'Não informado')}</div><div><b>Cidade:</b> ${escapeHtml(p.cidade || 'Não informado')}</div><div><b>Motorista:</b> ${escapeHtml(p.motorista || 'Não informado')}</div><div><b>Motivo sistemático (CSV):</b> ${escapeHtml(p.motivoSistematico || 'Não informado')}</div></div><div class="import-package-fields"><label>Motivo real<input type="text" aria-label="Motivo real do pacote ${escapeHtml(p.id)}" value="${escapeHtml(p.motivoReal)}" /></label><label>Confirmação de tentativa de entrega, contato ou comprovação<select aria-label="Confirmação de tentativa do pacote ${escapeHtml(p.id)}"><option value="">Não informado</option><option value="sim">Sim</option><option value="nao">Não</option></select></label></div>${p.existente ? U.pacoteDetalhes(p.existente) : '<span class="muted small">Pacote novo</span>'}`;
+          tr.innerHTML = `<div class="import-package-heading"><strong>Pacote ${escapeHtml(p.id)}</strong><span>${statusBadge(p.novoStatus)}${p.jaBipado ? ' — Ignorado (já registrado fisicamente)' : ''}</span></div><div class="import-package-info"><div><b>Status CSV:</b> ${escapeHtml(p.statusCsv || 'Não informado')}</div><div><b>Cidade:</b> ${escapeHtml(p.cidade || 'Não informado')}</div><div><b>Motorista:</b> ${escapeHtml(p.motorista || 'Não informado')}</div><div><b>Motivo sistemático (CSV):</b> ${escapeHtml(p.motivoSistematico || 'Não informado')}</div></div><div class="import-package-fields"><label>Motivo real<input type="text" aria-label="Motivo real do pacote ${escapeHtml(p.id)}" value="${escapeHtml(p.motivoReal)}" /></label><label>Confirmação de tentativa de entrega, contato ou comprovação<select aria-label="Confirmação de tentativa do pacote ${escapeHtml(p.id)}"><option value="">Não informado</option><option value="sim">Sim</option><option value="nao">Não</option></select></label></div>${p.existente ? U.pacoteDetalhes(p.existente) : '<span class="muted small">Pacote novo</span>'}`;
           const motivo = $('input', tr);
           const reversao = $('select', tr);
           reversao.value = p.reversao;
+          motivo.disabled = reversao.disabled = !!p.jaBipado;
           motivo.addEventListener('input', () => { p.motivoReal = motivo.value; p.motivoAlterado = true; });
           reversao.addEventListener('change', () => { p.reversao = reversao.value; p.reversaoAlterada = true; });
           body.appendChild(tr);
         });
         $('#imp-count', container).textContent = preview.length;
-        updateSummary(); previewCard.hidden = false; confirmBtn.disabled = preview.length === 0;
+        updateSummary();
+        previewCard.hidden = false; confirmBtn.disabled = preview.length === 0;
       } catch (e) {
         if (current === generation) toast('Erro ao gerar prévia: ' + (e.message || e), 'error');
       } finally {
@@ -125,17 +127,17 @@
       previewCard.querySelectorAll('input, select').forEach(control => { control.disabled = true; });
       confirmBtn.textContent = 'Processando...';
       try {
-        let criados = 0, atualizados = 0, mantidos = 0;
+        let criados = 0, atualizados = 0, ignorados = 0;
         for (const p of preview) {
           const r = p.row;
           const dados = { id_pacote: p.id, rota: r.ROTA || '', motivo_sistematico: p.motivoSistematico, motorista: p.motorista, ...(Object.prototype.hasOwnProperty.call(r, 'ENDERECO') ? { endereco: r.ENDERECO } : {}), cidade: p.cidade, status_csv: p.statusCsv, data_rota: dataRota, transportadora, operador_importacao: operador.uid, operador_importacao_nome: operador.nome };
           const resultado = await DB.importarPacote(p.id, dados, p.statusCsv, { motivoReal: p.motivoAlterado, motivo_real: p.motivoReal.trim(), reversao: p.reversaoAlterada, tentativa_reversao: p.reversao === 'sim' ? true : p.reversao === 'nao' ? false : null });
           if (resultado === 'criado') criados++;
-          else if (resultado === 'mantido') mantidos++;
+          else if (resultado === 'ignorado') ignorados++;
           else atualizados++;
         }
-        await DB.addHistorico({ tipo: 'importacao_sistematica', operador: operador.uid, operador_nome: operador.nome, detalhes: { total: preview.length, criados, atualizados, mantidos, data_rota: dataRota, transportadora } });
-        toast(`Importado: ${criados} novos, ${atualizados} atualizados, ${mantidos} mantidos.`, 'ok', 5000);
+        await DB.addHistorico({ tipo: 'importacao_sistematica', operador: operador.uid, operador_nome: operador.nome, detalhes: { total: preview.length, criados, atualizados, ignorados, data_rota: dataRota, transportadora } });
+        toast(`Importado: ${criados} novos, ${atualizados} atualizados, ${ignorados} ignorados (já registrados fisicamente).`, 'ok', 5000);
         preview = []; parsedRows = [];
         Router.navigate('importar');
       } catch (e) {
@@ -143,7 +145,7 @@
       } finally {
         processing = false; confirmBtn.disabled = preview.length === 0; previewBtn.disabled = parsedRows.length === 0;
         fileInput.disabled = false; dateInput.disabled = false; carrierInput.disabled = false;
-        previewCard.querySelectorAll('input, select').forEach(control => { control.disabled = false; });
+        Array.from($('#imp-preview-body', container).children).forEach((item, index) => item.querySelectorAll('input, select').forEach(control => { control.disabled = !!preview[index]?.jaBipado; }));
         confirmBtn.textContent = 'Processar importação';
       }
     });

@@ -212,6 +212,7 @@ td.row-actions { display: flex; gap: .4rem; flex-wrap: wrap; }
 .st-em-rota { background: #e7f0ff; color: #2a5db0; }
 .st-com-driver { background: #fff1e0; color: #b5730a; }
 .st-no-piso { background: #e5f6f3; color: #1b7a6e; }
+.st-motorista-2tent { background: #dceef7; color: #075d80; }
 .st-aguardando { background: #fff7d6; color: #8a6d00; }
 .st-2tent { background: #ffe6e6; color: #b30000; }
 .st-devolvido { background: #e9e5ff; color: #5b3fb0; }

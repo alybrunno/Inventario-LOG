@@ -50,6 +50,7 @@
     return db.runTransaction(async transaction => {
       const snap = await transaction.get(ref);
       const existente = snap.exists ? snap.data() : null;
+      if (existente && existente.bipado_fisicamente === true) return 'ignorado';
       const dadosImportacao = { ...dados, atualizado_em: now(), importado_em: now() };
       if (existente) {
         if (existente.motorista) delete dadosImportacao.motorista;
@@ -63,7 +64,7 @@
         dadosImportacao.status = statusCsv === 'PENDENTE' ? STATUS.EM_ROTA : STATUS.COM_DRIVER;
         dadosImportacao.bipado_fisicamente = false;
         dadosImportacao.criado_em = now();
-      } else if (!existente.bipado_fisicamente) {
+      } else {
         if (statusCsv === 'PENDENTE') dadosImportacao.status = STATUS.EM_ROTA;
         else if (statusCsv === 'INSUCESSO') dadosImportacao.status = STATUS.COM_DRIVER;
       }
@@ -77,7 +78,7 @@
         operador: dados.operador_importacao || null, operador_nome: dados.operador_importacao_nome || null,
         data_hora: now(), detalhes
       });
-      return !existente ? 'criado' : (existente.bipado_fisicamente ? 'mantido' : 'atualizado');
+      return !existente ? 'criado' : 'atualizado';
     });
   }
 
@@ -138,11 +139,14 @@
     });
   }
 
-  async function registrarFisico(id, extra, operador) {
+  async function registrarFisico(id, extra, operador, statusInformado) {
     const ref = col.pacotes().doc(normalizeId(id));
     const eventoRef = col.historico().doc();
     return db.runTransaction(async transaction => {
       const snap = await transaction.get(ref);
+      const statusExistente = snap.exists && snap.data().status;
+      const statusAnterior = statusExistente || statusInformado;
+      if (!statusExistente && (!statusInformado || !Object.values(STATUS).includes(statusInformado) || statusInformado === STATUS.NO_PISO)) throw new Error('Informe um status anterior válido antes de registrar.');
       const dados = { ...extra, atualizado_em: now() };
       const cidadeInformada = typeof dados.cidade === 'string' ? dados.cidade.trim() : '';
       const cidadeRegistrada = cidadeInformada || (snap.exists && snap.data().cidade) || null;
@@ -153,12 +157,32 @@
       transaction.set(ref, dados, { merge: true });
       transaction.set(eventoRef, {
         tipo: 'registro_fisico', id_pacote: normalizeId(id),
-        status_anterior: snap.exists ? snap.data().status || null : null,
+        status_anterior: statusAnterior,
         status_novo: dados.status || null, operador: operador ? operador.uid : null,
         operador_nome: operador ? operador.nome : null, data_hora: now(),
         detalhes: { motivo_sistematico: dados.motivo_sistematico, motivo_real: dados.motivo_real, motorista: dados.motorista, cidade: cidadeRegistrada, tentativa_reversao: dados.tentativa_reversao }
       });
       return cidadeRegistrada;
+    });
+  }
+
+  async function registrarSegundaTentativa(id, dados, operador) {
+    const motorista = String(dados.motorista || '').trim();
+    const dataRota = String(dados.data_rota || '').trim();
+    const transportadora = dados.transportadora;
+    if (!motorista || !/^\d{4}-\d{2}-\d{2}$/.test(dataRota) || !['LOG SERVIÇOS', 'MELI EXTRA'].includes(transportadora)) throw new Error('Informe motorista, data da rota e transportadora válidos.');
+    const rota = String(dados.rota || '').trim();
+    const observacao = String(dados.observacao || '').trim();
+    const ref = col.pacotes().doc(normalizeId(id));
+    const eventoRef = col.historico().doc();
+    return db.runTransaction(async transaction => {
+      const snap = await transaction.get(ref);
+      if (!snap.exists || snap.data().status !== STATUS.NO_PISO) throw new Error('Somente pacotes No Piso podem sair para 2ª tentativa.');
+      const alteracoes = { status: STATUS.MOTORISTA_2TENT, motorista, data_rota: dataRota, transportadora, tentativa_numero: 2, segunda_tentativa_em: now(), segunda_tentativa_operador: operador ? operador.uid : null, segunda_tentativa_operador_nome: operador ? operador.nome : null, bipado_fisicamente: true, atualizado_em: now() };
+      if (rota) alteracoes.rota = rota;
+      transaction.set(ref, alteracoes, { merge: true });
+      transaction.set(eventoRef, { tipo: 'segunda_tentativa', id_pacote: normalizeId(id), status_anterior: snap.data().status, status_novo: STATUS.MOTORISTA_2TENT, operador: operador ? operador.uid : null, operador_nome: operador ? operador.nome : null, data_hora: now(), detalhes: { motorista, data_rota: dataRota, transportadora, rota: rota || null, observacao: observacao || null } });
+      return { id: normalizeId(id), ...snap.data(), ...alteracoes };
     });
   }
 
@@ -349,7 +373,7 @@
 
   window.DB = {
     STATUS, col,
-    getPacote, getPacotes, listPacotes, upsertPacote, importarPacote, deletePacote, deletePacotesByIds, clearCollection, setStatus, registrarFisico,
+    getPacote, getPacotes, listPacotes, upsertPacote, importarPacote, deletePacote, deletePacotesByIds, clearCollection, setStatus, registrarFisico, registrarSegundaTentativa,
     addHistorico, operadoresRegistroFisico, historicoPacote, listHistorico, deleteHistorico, deleteHistoricoByIds,
     createDevolucao, getDevolucao, listDevolucoes, updateDevolucao, deleteDevolucao,
     getUsuario, listUsuarios, updateUsuario, ensureUsuario, addComprovante

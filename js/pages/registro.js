@@ -63,6 +63,7 @@
 
     const form = el('form');
     form.innerHTML = `
+      ${!pacote.status ? `<label>Status anterior <select id="f-status-anterior" required><option value="">Selecione</option>${U.STATUS_ORDER.filter(status => status !== S.NO_PISO).map(status => `<option value="${escapeHtml(status)}">${escapeHtml(status)}</option>`).join('')}</select></label>` : ''}
       <label>Motivo sistemático (editável)
         <input type="text" id="f-motsis" value="${escapeHtml(pacote.motivo_sistematico || '')}" />
       </label>
@@ -109,7 +110,12 @@
       bipado_fisicamente: true,
       status: S.NO_PISO
     };
-    const cidadeRegistrada = await DB.registrarFisico(pacote.id, extra, operador);
+    const seletorStatus = $('#f-status-anterior', form);
+    const statusAnterior = seletorStatus ? seletorStatus.value : null;
+    if (seletorStatus && !statusAnterior) { toast('Informe o status anterior.', 'warn'); return; }
+    let cidadeRegistrada;
+    try { cidadeRegistrada = await DB.registrarFisico(pacote.id, extra, operador, statusAnterior); }
+    catch (e) { toast('Erro ao registrar: ' + (e.message || e), 'error'); return; }
 
     sessao.push({ ...pacote, ...extra, cidade: cidadeRegistrada, id: pacote.id, _registroFisico: operador ? { nome: operador.nome, uid: operador.uid } : null });
     beep(true);

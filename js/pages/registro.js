@@ -104,17 +104,7 @@
       bipado_fisicamente: true,
       status: S.NO_PISO
     };
-    if (pacote._novo) extra.criado_em = fb.firebase.firestore.FieldValue.serverTimestamp();
-
-    await DB.upsertPacote(pacote.id, extra);
-    await DB.addHistorico({
-      tipo: 'registro_fisico',
-      id_pacote: pacote.id,
-      status_anterior: pacote.status || null,
-      status_novo: S.NO_PISO,
-      operador: operador ? operador.uid : null,
-      detalhes: { motivo_real: motreal, motorista, tentativa_reversao: extra.tentativa_reversao }
-    });
+    await DB.registrarFisico(pacote.id, extra, operador);
 
     sessao.push({ ...pacote, ...extra, id: pacote.id, _registroFisico: operador ? { nome: operador.nome, uid: operador.uid } : null });
     beep(true);

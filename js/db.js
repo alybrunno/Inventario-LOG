@@ -67,7 +67,16 @@
         if (statusCsv === 'PENDENTE') dadosImportacao.status = STATUS.EM_ROTA;
         else if (statusCsv === 'INSUCESSO') dadosImportacao.status = STATUS.COM_DRIVER;
       }
+      const eventoRef = col.historico().doc();
+      const detalhes = { dados_importados: Object.fromEntries(Object.entries(dadosImportacao).filter(([chave]) => !['atualizado_em', 'importado_em', 'criado_em'].includes(chave))) };
       transaction.set(ref, dadosImportacao, { merge: true });
+      transaction.set(eventoRef, {
+        tipo: 'importacao_sistematica', id_pacote: normalizeId(id),
+        status_anterior: existente ? existente.status || null : null,
+        status_novo: dadosImportacao.status || (existente && existente.status) || null,
+        operador: dados.operador_importacao || null, operador_nome: dados.operador_importacao_nome || null,
+        data_hora: now(), detalhes
+      });
       return !existente ? 'criado' : (existente.bipado_fisicamente ? 'mantido' : 'atualizado');
     });
   }
@@ -80,10 +89,14 @@
   async function deletePacotesByIds(ids) {
     ids = (ids || []).map(normalizeId).filter(Boolean);
     let apagados = 0;
-    for (let i = 0; i < ids.length; i += 450) {
-      const chunk = ids.slice(i, i + 450);
+    for (let i = 0; i < ids.length; i += 225) {
+      const chunk = ids.slice(i, i + 225);
       const batch = db.batch();
-      chunk.forEach(id => batch.delete(col.pacotes().doc(id)));
+      const operador = window.Auth && Auth.current() ? Auth.current() : null;
+      chunk.forEach(id => {
+        batch.delete(col.pacotes().doc(id));
+        batch.set(col.historico().doc(), { tipo: 'exclusao', id_pacote: id, status_anterior: null, status_novo: null, operador: operador ? operador.uid : null, operador_nome: operador ? operador.nome : null, data_hora: now(), detalhes: { alvo: 'pacote' } });
+      });
       await batch.commit();
       apagados += chunk.length;
     }
@@ -110,15 +123,37 @@
 
   // Atualiza status + registra histórico (transição auditada — RN-13)
   async function setStatus(pacote, novoStatus, { operador, tipo = 'atualizacao_lote', detalhes = {}, extra = {} }) {
-    const statusAnterior = pacote.status || null;
-    await upsertPacote(pacote.id, { status: novoStatus, ...extra });
-    await addHistorico({
-      tipo,
-      id_pacote: pacote.id,
-      status_anterior: statusAnterior,
-      status_novo: novoStatus,
-      operador,
-      detalhes
+    const ref = col.pacotes().doc(normalizeId(pacote.id));
+    const operadorNome = window.Auth && Auth.current() ? Auth.current().nome : null;
+    const eventoRef = col.historico().doc();
+    await db.runTransaction(async transaction => {
+      const snap = await transaction.get(ref);
+      if (!snap.exists) throw new Error('Pacote não encontrado: ' + pacote.id);
+      transaction.set(ref, { status: novoStatus, ...extra, atualizado_em: now() }, { merge: true });
+      transaction.set(eventoRef, {
+        tipo, id_pacote: pacote.id, status_anterior: snap.data().status || null,
+        status_novo: novoStatus, operador: operador || null, operador_nome: operadorNome,
+        data_hora: now(), detalhes
+      });
+    });
+  }
+
+  async function registrarFisico(id, extra, operador) {
+    const ref = col.pacotes().doc(normalizeId(id));
+    const eventoRef = col.historico().doc();
+    await db.runTransaction(async transaction => {
+      const snap = await transaction.get(ref);
+      const dados = { ...extra, atualizado_em: now() };
+      if (!snap.exists) dados.criado_em = now();
+      else delete dados.criado_em;
+      transaction.set(ref, dados, { merge: true });
+      transaction.set(eventoRef, {
+        tipo: 'registro_fisico', id_pacote: normalizeId(id),
+        status_anterior: snap.exists ? snap.data().status || null : null,
+        status_novo: dados.status || null, operador: operador ? operador.uid : null,
+        operador_nome: operador ? operador.nome : null, data_hora: now(),
+        detalhes: { motivo_sistematico: dados.motivo_sistematico, motivo_real: dados.motivo_real, motorista: dados.motorista, tentativa_reversao: dados.tentativa_reversao }
+      });
     });
   }
 
@@ -150,6 +185,24 @@
       if (!result[ev.id_pacote] || data > result[ev.id_pacote].data) result[ev.id_pacote] = { nome: ev.operador_nome || '', uid: ev.operador || '', data };
     });
     return result;
+  }
+
+  async function historicoPacote(id) {
+    id = normalizeId(id);
+    if (!id) return [];
+    const consultas = [
+      ['id_pacote', '=='], ['pacotes', 'array-contains'], ['ids_pacotes', 'array-contains'],
+      ['detalhes.pacotes', 'array-contains'], ['detalhes.ids', 'array-contains'], ['detalhes.ids_pacotes', 'array-contains']
+    ];
+    const snaps = await Promise.all(consultas.map(([campo, operador]) => col.historico().where(campo, operador, id).get()));
+    const eventos = new Map();
+    snaps.forEach(snap => snap.forEach(doc => eventos.set(doc.id, { id: doc.id, ...doc.data() })));
+    const instante = ev => {
+      if (!ev.data_hora) return 0;
+      const data = typeof ev.data_hora.toDate === 'function' ? ev.data_hora.toDate() : new Date(ev.data_hora);
+      return Number.isNaN(data.getTime()) ? 0 : data.getTime();
+    };
+    return [...eventos.values()].sort((a, b) => instante(b) - instante(a) || String(a.id).localeCompare(String(b.id)));
   }
 
   async function listHistorico({ tipo, desde, ate, limite = 500 } = {}) {
@@ -291,8 +344,8 @@
 
   window.DB = {
     STATUS, col,
-    getPacote, getPacotes, listPacotes, upsertPacote, importarPacote, deletePacote, deletePacotesByIds, clearCollection, setStatus,
-    addHistorico, operadoresRegistroFisico, listHistorico, deleteHistorico, deleteHistoricoByIds,
+    getPacote, getPacotes, listPacotes, upsertPacote, importarPacote, deletePacote, deletePacotesByIds, clearCollection, setStatus, registrarFisico,
+    addHistorico, operadoresRegistroFisico, historicoPacote, listHistorico, deleteHistorico, deleteHistoricoByIds,
     createDevolucao, getDevolucao, listDevolucoes, updateDevolucao, deleteDevolucao,
     getUsuario, listUsuarios, updateUsuario, ensureUsuario, addComprovante
   };

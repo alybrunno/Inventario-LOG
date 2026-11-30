@@ -165,7 +165,7 @@
   function openListModal(title, list) {
     const sorted = list.slice().sort((a, b) => String(a.id).localeCompare(String(b.id)));
     const headers = U.pacoteCampos({}).map(([label]) => label);
-    const rows = sorted.map(p => `<tr>${U.pacoteCampos(p).map(([, valor]) => `<td style="white-space:normal;overflow-wrap:anywhere;min-width:140px">${escapeHtml(valor)}</td>`).join('')}</tr>`).join('');
+    const rows = sorted.map(p => `<tr class="pacote-row" data-pacote="${escapeHtml(p.id)}">${U.pacoteCampos(p).map(([, valor], index) => `<td style="white-space:normal;overflow-wrap:anywhere;min-width:140px">${index === 0 ? U.pacoteLink(p.id) : escapeHtml(valor)}</td>`).join('')}</tr>`).join('');
 
     const body = el('div');
     body.innerHTML = `
@@ -176,6 +176,12 @@
           <tbody>${rows || `<tr><td colspan="${headers.length}" class="empty">Nenhum pacote.</td></tr>`}</tbody>
         </table>
       </div>`;
+
+    body.addEventListener('click', event => {
+      if (event.target.closest('a, button, input, select, textarea, label, details, summary')) return;
+      const row = event.target.closest('tr[data-pacote]');
+      if (row && body.contains(row)) location.hash = '#pacote?id=' + encodeURIComponent(row.getAttribute('data-pacote'));
+    });
 
     const fileBase = sanitizeFilename(title) + '_' + Date.now();
 

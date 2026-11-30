@@ -191,8 +191,13 @@
     ];
   }
 
+  function pacoteLink(id) {
+    const valor = normalizeId(id);
+    return valor ? `<a class="pacote-link" href="#pacote?id=${escapeHtml(encodeURIComponent(valor))}">${escapeHtml(valor)}</a>` : 'Não informado';
+  }
+
   function pacoteDetalhes(p) {
-    return `<details><summary>Dados completos: ${escapeHtml(p.id || p.id_pacote || 'Não informado')}</summary><div style="white-space:normal;overflow-wrap:anywhere">${pacoteCampos(p).map(([nome, valor]) => `<div><b>${escapeHtml(nome)}:</b> ${escapeHtml(valor)}</div>`).join('')}</div></details>`;
+    return `<div>${pacoteLink(p.id || p.id_pacote)}</div><details><summary>Dados completos: ${escapeHtml(p.id || p.id_pacote || 'Não informado')}</summary><div style="white-space:normal;overflow-wrap:anywhere">${pacoteCampos(p).map(([nome, valor]) => `<div><b>${escapeHtml(nome)}:</b> ${escapeHtml(valor)}</div>`).join('')}</div></details>`;
   }
 
   async function enriquecerPacotes(pacotes) {
@@ -258,6 +263,6 @@
     STATUS, STATUS_ORDER, FINALIZADOS, STATUS_CLASS, statusBadge,
     el, $, $$, escapeHtml, toast, modal, confirmDialog,
     extractCity, todayISO, parseDateFlexible, daysBetween, fmtDate, fmtDateTime,
-    parseCSV, pacoteCampos, pacoteDetalhes, enriquecerPacotes, beep, uid, normalizeId, debounce
+    parseCSV, pacoteCampos, pacoteLink, pacoteDetalhes, enriquecerPacotes, beep, uid, normalizeId, debounce
   };
 })();

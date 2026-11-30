@@ -7,6 +7,8 @@
   function showLogin() {
     $('#view-login').hidden = false;
     $('#shell').hidden = true;
+    $('#content').innerHTML = '';
+    $('#modal-root').innerHTML = '';
   }
   function showShell(user) {
     $('#view-login').hidden = true;

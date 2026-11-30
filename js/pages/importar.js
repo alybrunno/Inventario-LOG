@@ -33,13 +33,8 @@
       <div class="card" id="imp-preview-card" hidden>
         <h3>Prévia <span class="pill-count" id="imp-count">0</span></h3>
         <div id="imp-summary"></div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>PACOTE</th><th>STATUS CSV</th><th>→ NOVO STATUS</th><th>CIDADE</th><th>MOTORISTA</th><th>MOTIVO SISTEMÁTICO (CSV)</th><th>MOTIVO REAL</th><th>TENTATIVA DE REVERSÃO</th><th>ESTADO ATUAL</th></tr></thead>
-            <tbody id="imp-preview-body"></tbody>
-          </table>
-        </div>
-        <p class="muted small">Tentativa: entrega, contato ou comprovação efetivamente realizados; não significa nova entrega. Pacotes já bipados mantêm seu status atual. Campos não alterados preservam os dados operacionais existentes.</p>
+        <p class="muted small">Confirmação significa tentativa efetiva de entrega, contato ou comprovação; não significa nova entrega. Pacotes já bipados mantêm seu status atual. Campos não alterados preservam os dados operacionais existentes.</p>
+        <div id="imp-preview-body" class="import-preview-list"></div>
       </div>`;
 
     const fileInput = $('#imp-file', container);
@@ -98,8 +93,8 @@
         const body = $('#imp-preview-body', container);
         body.innerHTML = '';
         preview.forEach(p => {
-          const tr = el('tr');
-          tr.innerHTML = `<td class="mono">${escapeHtml(p.id)}</td><td>${escapeHtml(p.statusCsv || '—')}</td><td>${statusBadge(p.novoStatus)}${p.jaBipado ? ' *' : ''}</td><td>${escapeHtml(p.cidade || '—')}</td><td>${escapeHtml(p.motorista || '—')}</td><td>${escapeHtml(p.motivoSistematico || '—')}</td><td><input type="text" aria-label="Motivo real do pacote ${escapeHtml(p.id)}" value="${escapeHtml(p.motivoReal)}" /></td><td><select aria-label="Tentativa de reversão do pacote ${escapeHtml(p.id)}"><option value="">Não informado</option><option value="sim">Sim</option><option value="nao">Não</option></select></td><td>${p.existente ? U.pacoteDetalhes(p.existente) : 'Pacote novo'}</td>`;
+          const tr = el('article', { class: 'import-package' });
+          tr.innerHTML = `<div class="import-package-heading"><strong>Pacote ${escapeHtml(p.id)}</strong><span>${statusBadge(p.novoStatus)}${p.jaBipado ? ' *' : ''}</span></div><div class="import-package-info"><div><b>Status CSV:</b> ${escapeHtml(p.statusCsv || 'Não informado')}</div><div><b>Cidade:</b> ${escapeHtml(p.cidade || 'Não informado')}</div><div><b>Motorista:</b> ${escapeHtml(p.motorista || 'Não informado')}</div><div><b>Motivo sistemático (CSV):</b> ${escapeHtml(p.motivoSistematico || 'Não informado')}</div></div><div class="import-package-fields"><label>Motivo real<input type="text" aria-label="Motivo real do pacote ${escapeHtml(p.id)}" value="${escapeHtml(p.motivoReal)}" /></label><label>Confirmação de tentativa de entrega, contato ou comprovação<select aria-label="Confirmação de tentativa do pacote ${escapeHtml(p.id)}"><option value="">Não informado</option><option value="sim">Sim</option><option value="nao">Não</option></select></label></div>${p.existente ? U.pacoteDetalhes(p.existente) : '<span class="muted small">Pacote novo</span>'}`;
           const motivo = $('input', tr);
           const reversao = $('select', tr);
           reversao.value = p.reversao;

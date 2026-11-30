@@ -28,7 +28,7 @@
           <button class="btn btn-ghost" id="imp-preview-btn" disabled>Gerar prévia</button>
           <button class="btn btn-primary" id="imp-confirm-btn" disabled>Processar importação</button>
         </div>
-        <p class="muted small">Colunas esperadas: ROTA;PACOTE;MOTIVO;MOTORISTA;ENDERECO;STATUS</p>
+        <p class="muted small">Colunas esperadas: ROTA;PACOTE;MOTIVO;MOTORISTA;CIDADE;STATUS. Também é aceito ENDERECO no lugar de CIDADE.</p>
       </div>
       <div class="card" id="imp-preview-card" hidden>
         <h3>Prévia <span class="pill-count" id="imp-count">0</span></h3>
@@ -62,11 +62,12 @@
         if (current !== generation) return;
         const { header, rows } = parseCSV(text, ';');
         if (!header.includes('PACOTE')) { toast('CSV inválido: coluna PACOTE não encontrada.', 'error'); return; }
+        const semCidade = !header.includes('CIDADE') && !header.includes('ENDERECO');
         const validRows = rows.filter(r => normalizeId(r.PACOTE));
         const ids = validRows.map(r => normalizeId(r.PACOTE));
         if (new Set(ids).size !== ids.length) { toast('CSV contém pacotes duplicados. Corrija o arquivo antes de importar.', 'error'); return; }
         parsedRows = validRows;
-        toast(`${parsedRows.length} linhas lidas.`, 'ok');
+        toast(`${parsedRows.length} linhas lidas.${semCidade ? ' CSV sem coluna CIDADE ou ENDERECO; a cidade não será informada.' : ''}`, semCidade ? 'warn' : 'ok');
         previewBtn.disabled = parsedRows.length === 0;
       } catch (e) {
         if (current === generation) toast('Erro ao ler CSV: ' + (e.message || e), 'error');
@@ -88,7 +89,7 @@
           const jaBipado = existente && existente.bipado_fisicamente === true;
           const novoStatus = jaBipado ? (existente.status || S.NO_PISO) :
             statusCsv === 'PENDENTE' ? S.EM_ROTA : statusCsv === 'INSUCESSO' ? S.COM_DRIVER : (existente && existente.status || S.COM_DRIVER);
-          return { id, statusCsv, novoStatus, cidade: extractCity(r.ENDERECO), motorista: r.MOTORISTA || '', motivoSistematico: r.MOTIVO || '', motivoReal: existente && existente.motivo_real || '', reversao: existente && existente.tentativa_reversao === true ? 'sim' : existente && existente.tentativa_reversao === false ? 'nao' : '', motivoAlterado: false, reversaoAlterada: false, jaBipado, row: r, existente };
+          return { id, statusCsv, novoStatus, cidade: Object.prototype.hasOwnProperty.call(r, 'CIDADE') ? r.CIDADE.trim() : extractCity(r.ENDERECO), motorista: r.MOTORISTA || '', motivoSistematico: r.MOTIVO || '', motivoReal: existente && existente.motivo_real || '', reversao: existente && existente.tentativa_reversao === true ? 'sim' : existente && existente.tentativa_reversao === false ? 'nao' : '', motivoAlterado: false, reversaoAlterada: false, jaBipado, row: r, existente };
         });
         const body = $('#imp-preview-body', container);
         body.innerHTML = '';
@@ -127,7 +128,7 @@
         let criados = 0, atualizados = 0, mantidos = 0;
         for (const p of preview) {
           const r = p.row;
-          const dados = { id_pacote: p.id, rota: r.ROTA || '', motivo_sistematico: p.motivoSistematico, motorista: p.motorista, endereco: r.ENDERECO || '', cidade: p.cidade, status_csv: p.statusCsv, data_rota: dataRota, transportadora, operador_importacao: operador.uid, operador_importacao_nome: operador.nome };
+          const dados = { id_pacote: p.id, rota: r.ROTA || '', motivo_sistematico: p.motivoSistematico, motorista: p.motorista, ...(Object.prototype.hasOwnProperty.call(r, 'ENDERECO') ? { endereco: r.ENDERECO } : {}), cidade: p.cidade, status_csv: p.statusCsv, data_rota: dataRota, transportadora, operador_importacao: operador.uid, operador_importacao_nome: operador.nome };
           const resultado = await DB.importarPacote(p.id, dados, p.statusCsv, { motivoReal: p.motivoAlterado, motivo_real: p.motivoReal.trim(), reversao: p.reversaoAlterada, tentativa_reversao: p.reversao === 'sim' ? true : p.reversao === 'nao' ? false : null });
           if (resultado === 'criado') criados++;
           else if (resultado === 'mantido') mantidos++;

@@ -8,6 +8,7 @@
   const PENDENTES_TOTAL = [U.STATUS.EM_ROTA, U.STATUS.COM_DRIVER, U.STATUS.NO_PISO];
 
   let allPacotes = [];
+  let listModal = null;
 
   async function render(container) {
     const pacotes = await U.enriquecerPacotes(await DB.listPacotes());
@@ -48,6 +49,7 @@
     const finalizados = counts[U.STATUS.ENTREGUE] + counts[U.STATUS.RESOLVIDO];
 
     container.innerHTML = `
+      <div id="dash-view">
       <h2 class="page-title">Dashboard</h2>
 
       <div class="stat-grid" style="margin-bottom:1rem">
@@ -81,6 +83,7 @@
           ${rankHtml(porCidade, 'cidade')}
         </div>
       </div>
+      </div>
     `;
 
     const dashStatus = container.querySelector('#dash-status');
@@ -93,9 +96,10 @@
     dashStatus.appendChild(grid);
 
     // ---- delegação de clique em todos os elementos filtráveis ----
-    container.addEventListener('click', (e) => {
+    const view = container.querySelector('#dash-view');
+    view.addEventListener('click', (e) => {
       const node = e.target.closest('[data-filter]');
-      if (!node || !container.contains(node)) return;
+      if (!node || !view.contains(node)) return;
       handleFilterClick(node);
     });
   }
@@ -185,15 +189,16 @@
 
     const fileBase = sanitizeFilename(title) + '_' + Date.now();
 
-    modal({
+    if (listModal) listModal.close();
+    listModal = modal({
       title,
       body,
       wide: true,
+      listLayout: true,
       actions: [
         { label: '📄 CSV', class: 'btn-ghost', keepOpen: true, onClick: () => { exportCsv(headers, sorted, fileBase); return false; } },
         { label: '📑 PDF', class: 'btn-ghost', keepOpen: true, onClick: () => { exportPdf(title, headers, sorted, fileBase); return false; } },
-        { label: '🖼 Imagem', class: 'btn-ghost', keepOpen: true, onClick: () => { exportImage(title, sorted, fileBase); return false; } },
-        { label: 'Fechar', class: 'btn-ghost' }
+        { label: '🖼 Imagem', class: 'btn-ghost', keepOpen: true, onClick: () => { exportImage(title, sorted, fileBase); return false; } }
       ]
     });
   }

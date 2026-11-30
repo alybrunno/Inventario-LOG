@@ -261,6 +261,12 @@ td.row-actions { display: flex; gap: .4rem; flex-wrap: wrap; }
 .modal h3 { margin-top: 0; }
 .modal-wide { max-width: 920px; }
 .modal-actions { display: flex; gap: .5rem; justify-content: flex-end; margin-top: 1rem; flex-wrap: wrap; }
+.modal-list { display: flex; flex-direction: column; overflow: hidden; padding: 0; max-height: min(90vh, 900px); }
+.modal-list-header { position: sticky; top: 0; z-index: 1; flex: 0 0 auto; display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; padding: .8rem 1rem; background: #fff; border-bottom: 1px solid var(--c-border); }
+.modal-list-header h3 { flex: 1 1 160px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.modal-list-header .modal-actions { flex: 1 1 100%; justify-content: flex-start; margin: 0; }
+.modal-list-header .modal-actions .btn { padding: .4rem .7rem; font-size: .82rem; }
+.modal-list-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 1rem; }
 
 /* ---------- Misc ---------- */
 .list-item {

@@ -73,24 +73,32 @@
   }
 
   // ---- Modal ----
-  function modal({ title, body, actions, wide }) {
+  function modal({ title, body, actions, wide, listLayout = false }) {
     const root = document.getElementById('modal-root');
     const overlay = el('div', { class: 'modal-overlay' });
-    const box = el('div', { class: 'modal' + (wide ? ' modal-wide' : '') });
-    if (title) box.appendChild(el('h3', { text: title }));
-    const bodyNode = el('div');
+    const box = el('div', { class: 'modal' + (wide ? ' modal-wide' : '') + (listLayout ? ' modal-list' : '') });
+    const close = () => overlay.remove();
+    const header = listLayout ? el('div', { class: 'modal-list-header' }) : box;
+    if (title) header.appendChild(el('h3', { text: title }));
+    if (listLayout) {
+      const closeButton = el('button', { class: 'btn btn-ghost btn-sm modal-list-close', type: 'button', 'aria-label': 'Fechar lista', text: '✕ Fechar' });
+      closeButton.addEventListener('click', close);
+      header.appendChild(closeButton);
+      box.appendChild(header);
+    }
+    const bodyNode = el('div', listLayout ? { class: 'modal-list-body' } : {});
     if (typeof body === 'string') bodyNode.innerHTML = body;
     else if (body) bodyNode.appendChild(body);
-    box.appendChild(bodyNode);
 
     const actionsNode = el('div', { class: 'modal-actions' });
-    const close = () => overlay.remove();
     (actions || [{ label: 'Fechar', class: 'btn-ghost' }]).forEach(a => {
       const b = el('button', { class: 'btn ' + (a.class || 'btn-ghost'), text: a.label });
       b.addEventListener('click', () => { if (!a.onClick || a.onClick(close) !== false) { if (a.keepOpen !== true) close(); } });
       actionsNode.appendChild(b);
     });
-    box.appendChild(actionsNode);
+    if (listLayout) header.appendChild(actionsNode);
+    box.appendChild(bodyNode);
+    if (!listLayout) box.appendChild(actionsNode);
     overlay.appendChild(box);
     overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
     root.appendChild(overlay);
@@ -216,7 +224,7 @@
     const clean = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
     const lines = clean.split('\n').filter(l => l.trim().length > 0);
     if (!lines.length) return { header: [], rows: [] };
-    const header = splitCsvLine(lines[0], sep).map(h => h.trim().toUpperCase());
+    const header = splitCsvLine(lines[0], sep).map(h => h.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase());
     const rows = lines.slice(1).map(line => {
       const cells = splitCsvLine(line, sep);
       const obj = {};

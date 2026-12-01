@@ -56,15 +56,75 @@
 
     const actions = el('div', { class: 'btn-row', style: 'margin-top:1rem' });
     const btnPrint = el('button', { class: 'btn btn-primary', text: '🖨 Imprimir (térmica)' });
-    const btnPng = el('button', { class: 'btn btn-ok', text: '🖼 Gerar PNG (WhatsApp)' });
+    const btnPng = el('button', { class: 'btn btn-ok', text: 'Baixar PNG' });
+    const btnShare = el('button', { class: 'btn btn-primary', text: 'Compartilhar via WhatsApp' });
+    const aviso = el('p', { class: 'muted small', text: 'Preparando imagem para compartilhamento...' });
+    aviso.setAttribute('role', 'status');
+    btnShare.disabled = true;
+    const filename = `comprovante_insucesso_${Date.now()}.png`;
+    let blob = null, arquivo = null, preparacao = null, compartilhando = false, baixando = false;
+
+    function preparar() {
+      if (blob) return Promise.resolve(blob);
+      if (preparacao) return preparacao;
+      btnShare.disabled = true;
+      aviso.textContent = 'Preparando imagem para compartilhamento...';
+      preparacao = gerarPng(wrap.querySelector('#print-area')).then(resultado => {
+        blob = resultado;
+        try {
+          if (typeof File !== 'undefined' && typeof navigator.share === 'function' && typeof navigator.canShare === 'function') {
+            const candidato = new File([blob], filename, { type: 'image/png' });
+            if (navigator.canShare({ files: [candidato] })) arquivo = candidato;
+          }
+        } catch (e) { arquivo = null; }
+        btnShare.textContent = 'Compartilhar via WhatsApp';
+        btnShare.disabled = !arquivo;
+        aviso.textContent = arquivo
+          ? 'O compartilhamento nativo permite escolher o WhatsApp, quando disponível.'
+          : 'Compartilhamento de imagem indisponível neste navegador. Baixe o PNG e anexe-o manualmente no WhatsApp.';
+        return blob;
+      }).catch(erro => {
+        btnShare.textContent = 'Tentar preparar PNG novamente';
+        btnShare.disabled = false;
+        aviso.textContent = 'Não foi possível preparar a imagem. Tente novamente ou use Baixar PNG.';
+        throw erro;
+      }).finally(() => { preparacao = null; });
+      return preparacao;
+    }
+
     btnPrint.addEventListener('click', () => printElement(wrap.querySelector('#print-area')));
-    btnPng.addEventListener('click', () => exportPng(wrap.querySelector('#print-area'), `comprovante_insucesso_${Date.now()}.png`));
+    btnPng.addEventListener('click', async () => {
+      if (baixando) return;
+      baixando = true; btnPng.disabled = true;
+      try {
+        const imagem = await preparar();
+        baixarPng(imagem, filename);
+      } catch (e) { toast('Não foi possível gerar o PNG. Tente novamente.', 'error'); }
+      finally { baixando = false; btnPng.disabled = false; }
+    });
+    btnShare.addEventListener('click', async () => {
+      if (compartilhando || btnShare.disabled) return;
+      if (!blob) { preparar().catch(() => {}); return; }
+      if (!arquivo) return;
+      compartilhando = true; btnShare.disabled = true;
+      try {
+        await navigator.share({ files: [arquivo], title: 'Comprovante de Insucesso' });
+      } catch (e) {
+        if (!e || e.name !== 'AbortError') {
+          aviso.textContent = 'Não foi possível compartilhar. Tente novamente ou baixe o PNG para anexar manualmente.';
+          toast('Não foi possível compartilhar a imagem.', 'error');
+        }
+      } finally { compartilhando = false; btnShare.disabled = false; }
+    });
     actions.appendChild(btnPrint);
+    actions.appendChild(btnShare);
     actions.appendChild(btnPng);
 
     const container = el('div');
     container.appendChild(wrap);
     container.appendChild(actions);
+    container.appendChild(aviso);
+    preparar().catch(() => {});
     return container;
   }
 
@@ -93,39 +153,43 @@
     setTimeout(() => { w.print(); }, 350);
   }
 
-  // Renderiza o nó em canvas (sem libs externas) e baixa PNG vertical.
-  function exportPng(node, filename) {
-    const lines = [];
-    node.querySelectorAll('div').forEach(d => {
-      const text = d.textContent.trim();
-      if (!text && !d.classList.contains('t-sep')) return;
-      lines.push({ text, sep: d.classList.contains('t-sep'), bold: d.classList.contains('t-bold') || d.classList.contains('t-lg'), big: d.classList.contains('t-lg'), center: d.classList.contains('t-center') });
+  function gerarPng(node) {
+    return new Promise((resolve, reject) => {
+      const lines = [];
+      node.querySelectorAll('div').forEach(d => {
+        const text = d.textContent.trim();
+        if (!text && !d.classList.contains('t-sep')) return;
+        lines.push({ text, sep: d.classList.contains('t-sep'), bold: d.classList.contains('t-bold') || d.classList.contains('t-lg'), big: d.classList.contains('t-lg'), center: d.classList.contains('t-center') });
+      });
+      const W = 600, pad = 40, lh = 40;
+      const H = pad * 2 + lines.length * lh;
+      const cv = document.createElement('canvas');
+      cv.width = W; cv.height = H;
+      const ctx = cv.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = '#000';
+      let y = pad + lh / 2;
+      lines.forEach(l => {
+        if (l.sep) {
+          ctx.setLineDash([6, 6]); ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke(); ctx.setLineDash([]);
+        } else {
+          ctx.font = `${l.bold ? '700' : '400'} ${l.big ? 30 : 22}px "Courier New", monospace`;
+          ctx.textAlign = l.center ? 'center' : 'left';
+          ctx.fillText(l.text, l.center ? W / 2 : pad, y + 6);
+        }
+        y += lh;
+      });
+      cv.toBlob(blob => blob ? resolve(blob) : reject(new Error('Falha ao gerar PNG.')), 'image/png');
     });
-    const W = 600, pad = 40, lh = 40;
-    const H = pad * 2 + lines.length * lh;
-    const cv = document.createElement('canvas');
-    cv.width = W; cv.height = H;
-    const ctx = cv.getContext('2d');
-    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = '#000';
-    let y = pad + lh / 2;
-    lines.forEach(l => {
-      if (l.sep) {
-        ctx.setLineDash([6, 6]); ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke(); ctx.setLineDash([]);
-      } else {
-        ctx.font = `${l.bold ? '700' : '400'} ${l.big ? 30 : 22}px "Courier New", monospace`;
-        ctx.textAlign = l.center ? 'center' : 'left';
-        ctx.fillText(l.text, l.center ? W / 2 : pad, y + 6);
-      }
-      y += lh;
-    });
-    cv.toBlob(blob => {
-      const url = URL.createObjectURL(blob);
+  }
+
+  function baixarPng(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    try {
       const a = el('a', { href: url, download: filename });
       document.body.appendChild(a); a.click(); a.remove();
-      URL.revokeObjectURL(url);
-      toast('PNG gerado. Compartilhe no WhatsApp.', 'ok');
-    });
+      toast('PNG baixado.', 'ok');
+    } finally { URL.revokeObjectURL(url); }
   }
 
   // ---------------- Comprovante de DEVOLUÇÃO (A4 + PDF) ----------------

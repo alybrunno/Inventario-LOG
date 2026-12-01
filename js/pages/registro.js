@@ -6,9 +6,12 @@
   const S = window.U.STATUS;
 
   let sessao = []; // pacotes conferidos nesta sessão: {id, motivo_real, motorista}
+  let sessaoId;
+  let salvando = false;
 
   async function render(container) {
     sessao = [];
+    sessaoId = DB.novoIdComprovante();
     container.innerHTML = `
       <h2 class="page-title">Registro Físico (Conferência)</h2>
       <div class="row">
@@ -24,18 +27,28 @@
       <div class="card">
         <h3>Conferidos nesta sessão <span class="pill-count" id="sess-count">0</span></h3>
         <div id="sess-list"><p class="empty">Nenhum pacote conferido ainda.</p></div>
+        <p class="muted small">Cada confirmação salva o comprovante automaticamente em Históricos → Comprovantes. Navegar inicia uma nova sessão; comprovantes anteriores permanecem disponíveis.</p>
         <div class="btn-row">
-          <button class="btn btn-ok" id="gerar-comprovante" disabled>Gerar Comprovante (Térmico/PNG)</button>
+          <button class="btn btn-ok" id="gerar-comprovante" disabled>Abrir comprovantes da sessão (Térmico/PNG)</button>
+          <button class="btn btn-ghost" id="nova-sessao">Iniciar nova sessão</button>
         </div>
       </div>
     `;
 
     Scanner.mount($('#scanner-mount', container), id => onScan(id, container));
     $('#gerar-comprovante', container).addEventListener('click', () => gerarComprovante(container));
+    $('#nova-sessao', container).addEventListener('click', () => {
+      if (salvando) { toast('Aguarde a confirmação em andamento.', 'warn'); return; }
+      sessao = []; sessaoId = DB.novoIdComprovante();
+      $('#form-area', container).innerHTML = '<p class="empty">Bipe um pacote para começar.</p>';
+      renderSessao(container);
+      toast('Nova sessão iniciada. Comprovantes anteriores estão em Históricos.', 'ok');
+    });
     renderSessao(container);
   }
 
   async function onScan(id, container) {
+    if (salvando) { toast('Aguarde a confirmação em andamento.', 'warn'); return; }
     id = normalizeId(id);
     if (!id) return;
     let pacote = await DB.getPacote(id);
@@ -116,11 +129,19 @@
     const seletorStatus = $('#f-status-anterior', form);
     const statusAnterior = seletorStatus ? seletorStatus.value : null;
     if (seletorStatus && !statusAnterior) { toast('Informe o status anterior.', 'warn'); return; }
+    if (salvando || form._concluido) return;
+    const pendente = form._registroPendente || { extra, operador, statusAnterior, comprovante: { id: DB.novoIdComprovante(), sessao_id: sessaoId } };
+    form._registroPendente = pendente;
+    form.querySelectorAll('input, select').forEach(campo => { campo.disabled = true; });
+    salvando = true;
     let resultado;
-    try { resultado = await DB.registrarFisico(pacote.id, extra, operador, statusAnterior); }
-    catch (e) { toast('Erro ao registrar: ' + (e.message || e), 'error'); return; }
+    try { resultado = await DB.registrarFisico(pacote.id, pendente.extra, pendente.operador, pendente.statusAnterior, pendente.comprovante); }
+    catch (e) { toast('Não foi possível confirmar registro e comprovante. Tente novamente com os mesmos dados ou consulte Históricos: ' + (e.message || e), 'error', 9000); return; }
+    finally { salvando = false; }
+    form._concluido = true;
+    if (pendente.comprovante.sessao_id !== sessaoId || form.isConnected === false) return;
 
-    sessao.push({ ...pacote, ...extra, cidade: resultado.cidade, tentativa_numero: resultado.tentativa_numero, ...(resultado.precisa_devolucao ? { precisa_devolucao: true } : {}), id: pacote.id, _registroFisico: operador ? { nome: operador.nome, uid: operador.uid } : null });
+    sessao.push({ ...pacote, ...pendente.extra, cidade: resultado.cidade, tentativa_numero: resultado.tentativa_numero, ...(resultado.precisa_devolucao ? { precisa_devolucao: true } : {}), id: pacote.id, _registroFisico: pendente.operador ? { nome: pendente.operador.nome, uid: pendente.operador.uid } : null });
     if (resultado.precisa_devolucao) {
       beep(false);
       toast('ATENÇÃO: 3 tentativas esgotadas — separar para DEVOLUÇÃO', 'error', 7000);
@@ -150,23 +171,18 @@
 
   async function gerarComprovante(container) {
     if (!sessao.length) return;
-    const operador = Auth.current();
-    // agrupa por motorista; se vários, usa "Vários"
-    const motoristas = [...new Set(sessao.map(s => s.motorista).filter(Boolean))];
-    const motorista = motoristas.length === 1 ? motoristas[0] : (motoristas.length ? 'Vários' : '—');
-    const node = Receipts.comprovanteInsucesso({
-      pacotes: sessao.map(s => ({ id: s.id, motivo_real: s.motivo_real })),
-      motorista,
-      operador: operador ? operador.nome : '—',
-      dataHora: new Date()
-    });
-    await DB.addComprovante({
-      tipo: 'insucesso',
-      pacotes: sessao.map(s => s.id),
-      motorista,
-      operador: operador ? operador.uid : null
-    });
-    U.modal({ title: 'Comprovante de Insucesso', body: node, actions: [{ label: 'Fechar', class: 'btn-ghost' }] });
+    try {
+      const grupos = Receipts.agruparComprovantes(await DB.listComprovantes()).filter(grupo => grupo.sessao_id === sessaoId);
+      if (!grupos.length) { toast('Nenhum comprovante disponível para esta sessão.', 'warn'); return; }
+      if (grupos.length === 1) { Receipts.abrirComprovante(grupos[0]); return; }
+      const body = el('div');
+      grupos.forEach(grupo => {
+        const botao = el('button', { class: 'btn btn-ghost btn-block', text: `${grupo.motorista} — ${grupo.pacotes.length} pacote(s)` });
+        botao.addEventListener('click', () => Receipts.abrirComprovante(grupo));
+        body.appendChild(botao);
+      });
+      U.modal({ title: 'Comprovantes por motorista', body, actions: [{ label: 'Fechar', class: 'btn-ghost' }] });
+    } catch (e) { toast('Não foi possível carregar os comprovantes: ' + (e.message || e), 'error'); }
   }
 
   Router.register('registro', { render });

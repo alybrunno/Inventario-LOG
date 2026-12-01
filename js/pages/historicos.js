@@ -9,7 +9,8 @@
     { key: 'fisicos', label: 'Físicos', tipo: 'registro_fisico' },
     { key: 'sistematicos', label: 'Sistemáticos', tipo: 'importacao_sistematica' },
     { key: 'devolucoes', label: 'Devoluções', tipo: 'devolucao' },
-    { key: 'movimentacoes', label: 'Movimentações', tipo: null } // todos
+    { key: 'movimentacoes', label: 'Movimentações', tipo: null },
+    { key: 'comprovantes', label: 'Comprovantes', tipo: null }
   ];
 
   let activeTab = 'movimentacoes';
@@ -22,10 +23,11 @@
         <div class="row">
           <label>De <input type="date" id="hist-desde" /></label>
           <label>Até <input type="date" id="hist-ate" value="${todayISO()}" /></label>
+          <label id="hist-busca-label" hidden>Pacote ou motorista <input type="search" id="hist-busca" placeholder="Buscar" /></label>
           <label style="align-self:end">&nbsp;<button class="btn btn-ghost btn-block" id="hist-filtrar">Filtrar</button></label>
         </div>
       </div>
-      <div class="card">
+      <div class="card" id="hist-eventos">
         <div class="table-wrap">
           <table>
             <thead><tr>
@@ -36,6 +38,7 @@
           </table>
         </div>
       </div>
+      <div class="card" id="hist-comprovantes" hidden></div>
     `;
 
     const tabsWrap = $('#hist-tabs', container);
@@ -49,10 +52,41 @@
     await load(container);
   }
 
+  async function loadComprovantes(container, desde, ate) {
+    const area = $('#hist-comprovantes', container);
+    area.innerHTML = '<p class="empty">Carregando comprovantes...</p>';
+    try {
+      const documentos = await DB.listComprovantes();
+      if (activeTab !== 'comprovantes') return;
+      const busca = $('#hist-busca', container).value.trim().toLocaleLowerCase('pt-BR');
+      const inicio = desde ? new Date(desde + 'T00:00:00').getTime() : null;
+      const fim = ate ? new Date(ate + 'T23:59:59.999').getTime() : null;
+      const grupos = Receipts.agruparComprovantes(documentos.filter(doc => doc.tipo === 'insucesso' || doc.tipo === 'insucesso_registro')).filter(grupo => {
+        const data = Receipts.instante(grupo.dataHora);
+        return (!data || ((!inicio || data >= inicio) && (!fim || data <= fim))) && (!busca || grupo.motorista.toLocaleLowerCase('pt-BR').includes(busca) || grupo.pacotes.some(p => String(p.id).toLocaleLowerCase('pt-BR').includes(busca)));
+      });
+      area.innerHTML = '<p class="muted small">Agrupados por sessão e motorista; período pela primeira confirmação. Comprovantes antigos podem ter dados incompletos.</p>';
+      if (!grupos.length) { area.innerHTML += '<p class="empty">Nenhum comprovante encontrado.</p>'; return; }
+      grupos.forEach(grupo => {
+        const item = el('div', { class: 'list-item', style: 'flex-wrap:wrap;overflow-wrap:anywhere' });
+        const detalhes = el('div', { class: 'grow' });
+        detalhes.innerHTML = `<b>Comprovante ${escapeHtml(grupo.id)}</b><div>${escapeHtml(fmtDateTime(grupo.dataHora))} · Motorista: ${escapeHtml(grupo.motorista)} · Operador: ${escapeHtml(grupo.operador)} · ${grupo.pacotes.length} pacote(s)${grupo.legado ? ' · Registro antigo' : ''}</div>`;
+        const abrir = el('button', { class: 'btn btn-primary', text: 'Abrir / reemitir' });
+        abrir.addEventListener('click', () => Receipts.abrirComprovante(grupo));
+        item.appendChild(detalhes); item.appendChild(abrir); area.appendChild(item);
+      });
+    } catch (e) { area.innerHTML = '<p class="empty">Erro ao carregar comprovantes. Tente novamente.</p>'; toast('Erro ao carregar comprovantes: ' + (e.message || e), 'error'); }
+  }
+
   async function load(container) {
     const tab = TABS.find(t => t.key === activeTab);
     const desde = $('#hist-desde', container).value || null;
     const ate = $('#hist-ate', container).value || null;
+    const comprovantes = tab.key === 'comprovantes';
+    $('#hist-eventos', container).hidden = comprovantes;
+    $('#hist-comprovantes', container).hidden = !comprovantes;
+    $('#hist-busca-label', container).hidden = !comprovantes;
+    if (comprovantes) return loadComprovantes(container, desde, ate);
     const body = $('#hist-body', container);
     body.innerHTML = '<tr><td colspan="8" class="empty">Carregando...</td></tr>';
 

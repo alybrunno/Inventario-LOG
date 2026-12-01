@@ -140,10 +140,17 @@
     });
   }
 
-  async function registrarFisico(id, extra, operador, statusInformado) {
+  async function registrarFisico(id, extra, operador, statusInformado, comprovante = {}) {
     const ref = col.pacotes().doc(normalizeId(id));
     const eventoRef = col.historico().doc();
+    const comprovanteRef = comprovante.id ? col.comprovantes().doc(comprovante.id) : col.comprovantes().doc();
     return db.runTransaction(async transaction => {
+      const anterior = await transaction.get(comprovanteRef);
+      if (anterior.exists) {
+        const salvo = anterior.data();
+        if (salvo.id_pacote !== normalizeId(id) || salvo.operador !== (operador ? operador.uid : null)) throw new Error('Identificador de comprovante já utilizado.');
+        return { cidade: salvo.cidade || null, tentativa_numero: salvo.tentativa_numero ?? null, precisa_devolucao: salvo.precisa_devolucao === true };
+      }
       const snap = await transaction.get(ref);
       const statusExistente = snap.exists && snap.data().status;
       const statusAnterior = statusExistente || statusInformado;
@@ -164,6 +171,14 @@
         status_novo: dados.status || null, operador: operador ? operador.uid : null,
         operador_nome: operador ? operador.nome : null, data_hora: now(),
         detalhes: { motivo_sistematico: dados.motivo_sistematico, motivo_real: dados.motivo_real, motorista: dados.motorista, cidade: cidadeRegistrada, tentativa_reversao: dados.tentativa_reversao, tentativa_numero: snap.exists ? (snap.data().tentativa_numero ?? null) : null, ...(precisaDevolucao ? { precisa_devolucao: true, precisa_devolucao_em: dados.precisa_devolucao_em } : {}) }
+      });
+      transaction.set(comprovanteRef, {
+        tipo: 'insucesso_registro', sessao_id: comprovante.sessao_id || comprovanteRef.id,
+        id_pacote: normalizeId(id), pacotes: [normalizeId(id)], motorista: dados.motorista || '',
+        operador: operador ? operador.uid : null, operador_nome: operador ? operador.nome : null,
+        emitido_em: now(), motivo_real: dados.motivo_real || '', cidade: cidadeRegistrada,
+        tentativa_numero: snap.exists ? (snap.data().tentativa_numero ?? null) : null,
+        precisa_devolucao: !!precisaDevolucao
       });
       return { cidade: cidadeRegistrada, tentativa_numero: snap.exists ? (snap.data().tentativa_numero ?? null) : null, precisa_devolucao: !!precisaDevolucao };
     });
@@ -377,6 +392,13 @@
   }
 
   // ---------- COMPROVANTES ----------
+  function novoIdComprovante() { return col.comprovantes().doc().id; }
+
+  async function listComprovantes() {
+    const snap = await col.comprovantes().get();
+    return snap.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+  }
+
   async function addComprovante(data) {
     const id = uid('CMP-');
     await col.comprovantes().doc(id).set({ id, emitido_em: now(), ...data });
@@ -388,6 +410,6 @@
     getPacote, getPacotes, listPacotes, upsertPacote, importarPacote, deletePacote, deletePacotesByIds, clearCollection, setStatus, registrarFisico, registrarTentativa,
     addHistorico, operadoresRegistroFisico, historicoPacote, listHistorico, deleteHistorico, deleteHistoricoByIds,
     createDevolucao, getDevolucao, listDevolucoes, updateDevolucao, deleteDevolucao,
-    getUsuario, listUsuarios, updateUsuario, ensureUsuario, addComprovante
+    getUsuario, listUsuarios, updateUsuario, ensureUsuario, addComprovante, listComprovantes, novoIdComprovante
   };
 })();

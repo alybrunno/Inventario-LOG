@@ -6,10 +6,33 @@
 (function () {
   const { el, escapeHtml, fmtDate, fmtDateTime, toast } = window.U;
 
+  function instante(valor) {
+    const data = valor && typeof valor.toDate === 'function' ? valor.toDate() : valor ? new Date(valor) : null;
+    return data && !Number.isNaN(data.getTime()) ? data.getTime() : 0;
+  }
+
+  function agruparComprovantes(documentos) {
+    const grupos = new Map();
+    documentos.slice().sort((a, b) => instante(a.emitido_em) - instante(b.emitido_em) || String(a.id).localeCompare(String(b.id))).forEach(doc => {
+      const novo = doc.tipo === 'insucesso_registro' && doc.sessao_id;
+      const chave = novo ? JSON.stringify([doc.sessao_id, doc.operador || '', doc.motorista || '']) : JSON.stringify(['legado', doc.id]);
+      if (!grupos.has(chave)) grupos.set(chave, { id: novo ? doc.sessao_id : doc.id, sessao_id: novo ? doc.sessao_id : null, motorista: doc.motorista || 'Não informado', operador: doc.operador_nome || doc.operador || 'Não informado', dataHora: doc.emitido_em || null, pacotes: [], legado: !novo });
+      const grupo = grupos.get(chave);
+      if (instante(doc.emitido_em) && (!instante(grupo.dataHora) || instante(doc.emitido_em) < instante(grupo.dataHora))) grupo.dataHora = doc.emitido_em;
+      const pacotes = Array.isArray(doc.pacotes) ? doc.pacotes : doc.id_pacote ? [doc.id_pacote] : [];
+      pacotes.forEach(p => grupo.pacotes.push(typeof p === 'object' && p !== null ? { id: p.id || p.id_pacote || '', motivo_real: p.motivo_real || '' } : { id: String(p), motivo_real: doc.motivo_real || '' }));
+    });
+    return [...grupos.values()].sort((a, b) => instante(b.dataHora) - instante(a.dataHora) || String(a.id).localeCompare(String(b.id)));
+  }
+
+  function abrirComprovante(grupo) {
+    U.modal({ title: 'Comprovante de Insucesso', body: comprovanteInsucesso(grupo), actions: [{ label: 'Fechar', class: 'btn-ghost' }] });
+  }
+
   // ---------------- Comprovante de INSUCESSO ----------------
   // data: { pacotes:[{id, motivo_real}], motorista, operador, dataHora }
   function comprovanteInsucesso(data) {
-    const dh = fmtDateTime(data.dataHora || new Date());
+    const dh = fmtDateTime(data.dataHora);
     const linhasHtml = data.pacotes.map(p =>
       `<div class="r-item"><span class="r-id">${escapeHtml(p.id)}</span></div>`).join('');
 
@@ -242,5 +265,5 @@
     toast('PDF gerado.', 'ok');
   }
 
-  window.Receipts = { comprovanteInsucesso, comprovanteDevolucao };
+  window.Receipts = { comprovanteInsucesso, comprovanteDevolucao, agruparComprovantes, abrirComprovante, instante };
 })();

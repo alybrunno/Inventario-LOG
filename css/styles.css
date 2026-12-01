@@ -127,17 +127,19 @@ textarea { resize: vertical; min-height: 110px; font-family: ui-monospace, monos
 .card {
   background: var(--c-surface); border-radius: var(--radius);
   box-shadow: var(--shadow); padding: 1.1rem; margin-bottom: 1rem;
+  min-width: 0; overflow-wrap: anywhere;
 }
 .card h3 { font-size: 1.05rem; }
 
 /* ---------- Dashboard ---------- */
-.stat-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: .7rem; }
+.stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; }
 .stat {
   background: #fff; border-radius: var(--radius); box-shadow: var(--shadow);
   padding: .9rem; border-left: 4px solid var(--c-primary);
 }
 .stat .num { font-size: 1.6rem; font-weight: 800; }
 .stat .lbl { font-size: .8rem; color: var(--c-muted); }
+.stat .badge { white-space: normal; }
 .stat.warn { border-color: var(--c-warn); }
 .stat.danger { border-color: var(--c-danger); }
 .stat.ok { border-color: var(--c-ok); }
@@ -151,7 +153,8 @@ textarea { resize: vertical; min-height: 110px; font-family: ui-monospace, monos
 .kv.clickable { border-radius: 8px; padding-left: .4rem; padding-right: .4rem; }
 .kv.clickable:hover { background: #eef3fb; }
 
-.kv { display: flex; justify-content: space-between; padding: .4rem 0; border-bottom: 1px dashed var(--c-border); }
+.kv { display: flex; justify-content: space-between; gap: .5rem; padding: .4rem 0; border-bottom: 1px dashed var(--c-border); }
+.kv > * { min-width: 0; overflow-wrap: anywhere; }
 .kv:last-child { border-bottom: 0; }
 
 .pacote-row { cursor: pointer; }
@@ -288,6 +291,38 @@ td.row-actions { display: flex; gap: .4rem; flex-wrap: wrap; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .empty { text-align: center; color: var(--c-muted); padding: 2rem 1rem; }
 .pill-count { background: var(--c-accent); color: #fff; border-radius: 20px; padding: .1rem .5rem; font-size: .75rem; font-weight: 700; }
+.receipt-preview { min-width: 0; max-width: 100%; overflow-x: auto; }
+.receipt-preview .thermal { max-width: 100%; overflow-wrap: anywhere; }
+
+@media (max-width: 600px) {
+  .topbar { gap: .45rem; padding: .6rem .75rem; }
+  .topbar-title { font-size: .98rem; }
+  .topbar-user { min-width: 0; gap: .4rem; }
+  .user-badge { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+  .menu-toggle { min-width: 44px; min-height: 44px; }
+  .sidebar { width: min(85vw, var(--sidebar-w)); }
+  .content { min-width: 0; padding: .75rem; }
+  .card { min-width: 0; padding: .9rem; overflow-wrap: anywhere; }
+  .row > * { min-width: min(100%, 180px); }
+  .stat { min-width: 0; padding: .7rem; overflow-wrap: anywhere; }
+  .badge { white-space: normal; overflow-wrap: anywhere; }
+  .btn { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: center; }
+  .btn-row > .btn { flex: 1 1 auto; }
+  input, select, textarea { min-width: 0; font-size: 16px; }
+  .tab { min-height: 44px; }
+  .kv { gap: .5rem; }
+  .kv > * { min-width: 0; overflow-wrap: anywhere; }
+  .list-item { min-width: 0; flex-wrap: wrap; overflow-wrap: anywhere; }
+  .list-item > * { min-width: 0; max-width: 100%; }
+  .scan-manual input { min-width: 0; }
+  .table-wrap { max-width: 100%; }
+  .modal-overlay { padding: .5rem; }
+  .modal { min-width: 0; max-height: 90vh; max-height: 90dvh; padding: .9rem; overflow-wrap: anywhere; }
+  .modal:not(.modal-list) > .modal-actions { position: sticky; bottom: -.9rem; z-index: 2; padding: .6rem 0; background: #fff; border-top: 1px solid var(--c-border); }
+  .modal-list { padding: 0; }
+  .modal-list-header { padding: .6rem .75rem; }
+  .modal-list-body { padding: .75rem; }
+}
 
 /* ---------- Desktop ---------- */
 @media (min-width: 900px) {
@@ -296,7 +331,7 @@ td.row-actions { display: flex; gap: .4rem; flex-wrap: wrap; }
   .sidebar-backdrop { display: none !important; }
   .content { margin-left: var(--sidebar-w); max-width: none; padding: 1.4rem 2rem; }
   .topbar { padding-left: calc(var(--sidebar-w) + 1rem); }
-  .stat-grid { grid-template-columns: repeat(4, 1fr); }
+  .stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
 /* ---------- Print: thermal receipt ---------- */

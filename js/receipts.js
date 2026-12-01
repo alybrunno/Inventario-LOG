@@ -51,18 +51,24 @@
         <div class="t-center t-small">Documento gerado pelo Inventário LOG</div>
       </div>`;
 
-    const wrap = el('div');
+    const wrap = el('div', { class: 'receipt-preview' });
     wrap.innerHTML = thermalStyle() + html;
 
     const actions = el('div', { class: 'btn-row', style: 'margin-top:1rem' });
     const btnPrint = el('button', { class: 'btn btn-primary', text: '🖨 Imprimir (térmica)' });
     const btnPng = el('button', { class: 'btn btn-ok', text: 'Baixar PNG' });
     const btnShare = el('button', { class: 'btn btn-primary', text: 'Compartilhar via WhatsApp' });
+    const btnCopiar = el('button', { class: 'btn btn-ghost', text: 'Copiar imagem' });
+    const linkWeb = el('a', { class: 'btn btn-ghost', href: 'https://web.whatsapp.com/', target: '_blank', rel: 'noopener noreferrer', text: 'Abrir WhatsApp Web' });
+    const instrucao = el('p', { class: 'muted small', text: 'Para usar o WhatsApp Web: copie a imagem, abra o site, escolha uma conversa e cole com Ctrl+V. Se não puder copiar, baixe o PNG e anexe manualmente.' });
+    const avisoCopia = el('p', { class: 'muted small', text: 'Preparando imagem para cópia...' });
+    avisoCopia.setAttribute('role', 'status');
+    btnCopiar.disabled = true;
     const aviso = el('p', { class: 'muted small', text: 'Preparando imagem para compartilhamento...' });
     aviso.setAttribute('role', 'status');
     btnShare.disabled = true;
     const filename = `comprovante_insucesso_${Date.now()}.png`;
-    let blob = null, arquivo = null, preparacao = null, compartilhando = false, baixando = false;
+    let blob = null, arquivo = null, preparacao = null, compartilhando = false, baixando = false, copiando = false;
 
     function preparar() {
       if (blob) return Promise.resolve(blob);
@@ -77,6 +83,12 @@
             if (navigator.canShare({ files: [candidato] })) arquivo = candidato;
           }
         } catch (e) { arquivo = null; }
+        let copiaDisponivel = false;
+        try {
+          copiaDisponivel = typeof ClipboardItem !== 'undefined' && !!navigator.clipboard && typeof navigator.clipboard.write === 'function' && (typeof ClipboardItem.supports !== 'function' || ClipboardItem.supports('image/png'));
+        } catch (e) { copiaDisponivel = false; }
+        btnCopiar.disabled = !copiaDisponivel;
+        avisoCopia.textContent = copiaDisponivel ? 'Imagem pronta para copiar.' : 'Cópia de imagem indisponível neste navegador; baixe o PNG para anexar manualmente.';
         btnShare.textContent = 'Compartilhar via WhatsApp';
         btnShare.disabled = !arquivo;
         aviso.textContent = arquivo
@@ -87,6 +99,7 @@
         btnShare.textContent = 'Tentar preparar PNG novamente';
         btnShare.disabled = false;
         aviso.textContent = 'Não foi possível preparar a imagem. Tente novamente ou use Baixar PNG.';
+        avisoCopia.textContent = 'Imagem indisponível para cópia. Tente preparar novamente.';
         throw erro;
       }).finally(() => { preparacao = null; });
       return preparacao;
@@ -116,14 +129,30 @@
         }
       } finally { compartilhando = false; btnShare.disabled = false; }
     });
+    btnCopiar.addEventListener('click', async () => {
+      if (copiando || btnCopiar.disabled || !blob) return;
+      copiando = true; btnCopiar.disabled = true;
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        avisoCopia.textContent = 'Imagem copiada. Abra o WhatsApp Web, escolha uma conversa e cole com Ctrl+V.';
+        toast('Imagem copiada. Cole na conversa do WhatsApp Web.', 'ok');
+      } catch (e) {
+        avisoCopia.textContent = 'Não foi possível copiar a imagem. Tente novamente ou baixe o PNG para anexar manualmente.';
+        toast('Não foi possível copiar a imagem. Baixe o PNG para anexar manualmente.', 'error');
+      } finally { copiando = false; btnCopiar.disabled = false; }
+    });
     actions.appendChild(btnPrint);
     actions.appendChild(btnShare);
+    actions.appendChild(btnCopiar);
+    actions.appendChild(linkWeb);
     actions.appendChild(btnPng);
 
     const container = el('div');
     container.appendChild(wrap);
     container.appendChild(actions);
     container.appendChild(aviso);
+    container.appendChild(instrucao);
+    container.appendChild(avisoCopia);
     preparar().catch(() => {});
     return container;
   }
@@ -229,7 +258,7 @@
         </div>
       </div>`;
 
-    const wrap = el('div');
+    const wrap = el('div', { class: 'receipt-preview' });
     wrap.innerHTML = a4Style() + html;
 
     const actions = el('div', { class: 'btn-row', style: 'margin-top:1rem' });

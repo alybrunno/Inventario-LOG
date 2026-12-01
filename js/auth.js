@@ -32,6 +32,10 @@
     }
   }
 
+  function resetPassword(email) {
+    return auth.sendPasswordResetEmail(email);
+  }
+
   async function logout() {
     await auth.signOut();
     currentUser = null;
@@ -80,5 +84,5 @@
     return true;
   }
 
-  window.Auth = { init, login, logout, current, isSupervisor, isOperador, canDelete, requireDelete, onChange, patchCurrent };
+  window.Auth = { init, login, resetPassword, logout, current, isSupervisor, isOperador, canDelete, requireDelete, onChange, patchCurrent };
 })();

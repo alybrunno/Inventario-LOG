@@ -115,6 +115,71 @@
     }
   });
 
+  const resetForm = $('#reset-form');
+  const resetEmail = $('#reset-email');
+  const resetMessage = $('#reset-message');
+  const resetSubmit = $('#reset-submit');
+  const resetBack = $('#reset-back');
+  let resetPending = false;
+
+  $('#forgot-password-btn').addEventListener('click', () => {
+    resetEmail.value = $('#login-email').value.trim();
+    resetMessage.hidden = true;
+    form.hidden = true;
+    resetForm.hidden = false;
+    resetEmail.focus();
+  });
+
+  resetBack.addEventListener('click', () => {
+    if (resetPending) return;
+    resetForm.hidden = true;
+    form.hidden = false;
+    $('#forgot-password-btn').focus();
+  });
+
+  resetForm.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (resetPending) return;
+    resetEmail.value = resetEmail.value.trim();
+    resetMessage.hidden = false;
+    resetMessage.className = 'login-error';
+    if (!resetEmail.value || !resetEmail.validity.valid) {
+      resetMessage.textContent = 'Informe um e-mail válido.';
+      resetEmail.focus();
+      return;
+    }
+    resetPending = true;
+    resetSubmit.disabled = true;
+    resetBack.disabled = true;
+    resetSubmit.textContent = 'Enviando...';
+    resetMessage.hidden = true;
+    const success = 'Se houver uma conta associada a este e-mail, você receberá as instruções para redefinir sua senha.';
+    try {
+      await Auth.resetPassword(resetEmail.value);
+      resetMessage.className = 'reset-success';
+      resetMessage.textContent = success;
+    } catch (err) {
+      if (err && err.code === 'auth/user-not-found') {
+        resetMessage.className = 'reset-success';
+        resetMessage.textContent = success;
+      } else if (err && err.code === 'auth/network-request-failed') {
+        resetMessage.textContent = 'Falha de conexão. Verifique sua internet e tente novamente.';
+      } else if (err && err.code === 'auth/too-many-requests') {
+        resetMessage.textContent = 'Muitas solicitações. Aguarde e tente novamente mais tarde.';
+      } else if (err && err.code === 'auth/invalid-email') {
+        resetMessage.textContent = 'Informe um e-mail válido.';
+      } else {
+        resetMessage.textContent = 'Não foi possível enviar as instruções. Tente novamente mais tarde.';
+      }
+    } finally {
+      resetPending = false;
+      resetSubmit.disabled = false;
+      resetBack.disabled = false;
+      resetSubmit.textContent = 'Enviar instruções';
+      resetMessage.hidden = false;
+    }
+  });
+
   function traduzErro(err) {
     const code = err && err.code ? err.code : '';
     const map = {

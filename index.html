@@ -27,8 +27,18 @@
           </label>
           <button type="submit" class="btn btn-primary btn-block" id="login-btn">Entrar</button>
           <p class="login-error" id="login-error" hidden></p>
+          <button type="button" class="btn btn-ghost btn-block" id="forgot-password-btn">Esqueci minha senha</button>
         </form>
-        <p class="muted small center">Firebase Auth (email + senha)</p>
+        <form id="reset-form" hidden novalidate>
+          <h2>Redefinir senha</h2>
+          <p class="muted small">Informe seu e-mail para receber instruções de redefinição.</p>
+          <label>E-mail
+            <input type="email" id="reset-email" required autocomplete="email" placeholder="voce@log.com" aria-describedby="reset-message" />
+          </label>
+          <p id="reset-message" role="status" aria-live="polite" hidden></p>
+          <button type="submit" class="btn btn-primary btn-block" id="reset-submit">Enviar instruções</button>
+          <button type="button" class="btn btn-ghost btn-block" id="reset-back">Voltar ao login</button>
+        </form>
       </div>
     </section>
 

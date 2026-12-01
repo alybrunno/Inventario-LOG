@@ -84,6 +84,9 @@ textarea { resize: vertical; min-height: 110px; font-family: ui-monospace, monos
   display: flex; align-items: center; justify-content: center; letter-spacing: 1px;
 }
 .login-error { color: var(--c-danger); font-size: .85rem; margin: .4rem 0 0; }
+#forgot-password-btn, #reset-back { margin-top: .75rem; }
+#reset-message { margin: .5rem 0 .75rem; font-size: .9rem; }
+.reset-success { color: #176a5f; }
 
 /* ---------- Shell / layout ---------- */
 .topbar {

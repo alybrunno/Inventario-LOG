@@ -15,7 +15,7 @@
       <h2 class="page-title">Importar Insucessos (CSV)</h2>
       <div class="card">
         <div class="row">
-          <label>Arquivo CSV (separador ;)
+          <label>Arquivo CSV (separado por vírgula ou ponto e vírgula)
             <input type="file" id="imp-file" accept=".csv,text/csv" />
           </label>
           <label>DATA_ROTA
@@ -61,7 +61,7 @@
       try {
         const text = await file.text();
         if (current !== generation) return;
-        const { header, rows } = parseCSV(text, ';');
+        const { header, rows } = parseCSV(text);
         if (!header.includes('PACOTE')) { toast('CSV inválido: coluna PACOTE não encontrada.', 'error'); return; }
         const semCidade = !header.includes('CIDADE') && !header.includes('ENDERECO');
         colunaMotivo = header.includes('MOTIVO') ? 'MOTIVO' : header.find(h => h.replace(/\s+/g, ' ') === 'MOTIVO SISTEMATICO') || null;

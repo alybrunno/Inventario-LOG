@@ -247,32 +247,45 @@
     }
   }
 
-  // ---- CSV parser (separador ;) ----
-  function parseCSV(text, sep = ';') {
+  // ---- CSV parser ----
+  function parseCSV(text, sep) {
     const clean = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-    const lines = clean.split('\n').filter(l => l.trim().length > 0);
-    if (!lines.length) return { header: [], rows: [] };
-    const header = splitCsvLine(lines[0], sep).map(h => h.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase());
-    const rows = lines.slice(1).map(line => {
-      const cells = splitCsvLine(line, sep);
+    if (!sep) {
+      let virgulas = 0, pontosVirgula = 0, inQ = false, inicio = 0;
+      for (let i = 0; i < clean.length; i++) {
+        const ch = clean[i];
+        if (ch === '"') {
+          if (inQ && clean[i + 1] === '"') i++;
+          else inQ = !inQ;
+        } else if (!inQ && ch === '\n') {
+          if (clean.slice(inicio, i).trim()) break;
+          inicio = i + 1;
+        } else if (!inQ && ch === ',') virgulas++;
+        else if (!inQ && ch === ';') pontosVirgula++;
+      }
+      sep = virgulas > pontosVirgula ? ',' : ';';
+    }
+    const records = []; let cells = [], cur = '', inQ = false, inicio = 0;
+    for (let i = 0; i < clean.length; i++) {
+      const ch = clean[i];
+      if (ch === '"') {
+        if (inQ && clean[i + 1] === '"') { cur += '"'; i++; }
+        else inQ = !inQ;
+      } else if (!inQ && ch === sep) { cells.push(cur); cur = ''; }
+      else if (!inQ && ch === '\n') {
+        if (clean.slice(inicio, i).trim()) { cells.push(cur); records.push(cells); }
+        cells = []; cur = ''; inicio = i + 1;
+      } else cur += ch;
+    }
+    if (clean.slice(inicio).trim()) { cells.push(cur); records.push(cells); }
+    if (!records.length) return { header: [], rows: [] };
+    const header = records[0].map(h => h.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase());
+    const rows = records.slice(1).map(record => {
       const obj = {};
-      header.forEach((h, i) => { obj[h] = (cells[i] || '').trim(); });
+      header.forEach((h, i) => { obj[h] = (record[i] || '').trim(); });
       return obj;
     });
     return { header, rows };
-  }
-  function splitCsvLine(line, sep) {
-    const out = []; let cur = ''; let inQ = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-      if (ch === '"') {
-        if (inQ && line[i + 1] === '"') { cur += '"'; i++; }
-        else inQ = !inQ;
-      } else if (ch === sep && !inQ) { out.push(cur); cur = ''; }
-      else cur += ch;
-    }
-    out.push(cur);
-    return out;
   }
 
   // ---- Sound feedback ----

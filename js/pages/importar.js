@@ -7,6 +7,7 @@
 
   async function render(container) {
     let parsedRows = [];
+    let colunaMotivo = null;
     let preview = [];
     let generation = 0;
     let processing = false;
@@ -28,7 +29,7 @@
           <button class="btn btn-ghost" id="imp-preview-btn" disabled>Gerar prévia</button>
           <button class="btn btn-primary" id="imp-confirm-btn" disabled>Processar importação</button>
         </div>
-        <p class="muted small">Colunas esperadas: ROTA;PACOTE;MOTIVO;MOTORISTA;CIDADE;STATUS. Também é aceito ENDERECO no lugar de CIDADE.</p>
+        <p class="muted small">Colunas esperadas: ROTA;PACOTE;MOTIVO;MOTORISTA;CIDADE;STATUS. Também são aceitos MOTIVO SISTEMÁTICO no lugar de MOTIVO e ENDERECO no lugar de CIDADE.</p>
       </div>
       <div class="card" id="imp-preview-card" hidden>
         <h3>Prévia <span class="pill-count" id="imp-count">0</span></h3>
@@ -53,7 +54,7 @@
 
     fileInput.addEventListener('change', async () => {
       const current = ++generation;
-      parsedRows = []; preview = [];
+      parsedRows = []; colunaMotivo = null; preview = [];
       previewBtn.disabled = true; confirmBtn.disabled = true; previewCard.hidden = true;
       const file = fileInput.files[0];
       if (!file) return;
@@ -63,11 +64,12 @@
         const { header, rows } = parseCSV(text, ';');
         if (!header.includes('PACOTE')) { toast('CSV inválido: coluna PACOTE não encontrada.', 'error'); return; }
         const semCidade = !header.includes('CIDADE') && !header.includes('ENDERECO');
+        colunaMotivo = header.includes('MOTIVO') ? 'MOTIVO' : header.find(h => h.replace(/\s+/g, ' ') === 'MOTIVO SISTEMATICO') || null;
         const validRows = rows.filter(r => normalizeId(r.PACOTE));
         const ids = validRows.map(r => normalizeId(r.PACOTE));
         if (new Set(ids).size !== ids.length) { toast('CSV contém pacotes duplicados. Corrija o arquivo antes de importar.', 'error'); return; }
         parsedRows = validRows;
-        toast(`${parsedRows.length} linhas lidas.${semCidade ? ' CSV sem coluna CIDADE ou ENDERECO; a cidade não será informada.' : ''}`, semCidade ? 'warn' : 'ok');
+        toast(`${parsedRows.length} linhas lidas.${semCidade ? ' CSV sem coluna CIDADE ou ENDERECO; a cidade não será informada.' : ''}${!colunaMotivo ? ' CSV sem coluna MOTIVO ou MOTIVO SISTEMÁTICO; o motivo sistemático não será informado.' : ''}`, semCidade || !colunaMotivo ? 'warn' : 'ok');
         previewBtn.disabled = parsedRows.length === 0;
       } catch (e) {
         if (current === generation) toast('Erro ao ler CSV: ' + (e.message || e), 'error');
@@ -91,7 +93,7 @@
           const novoStatus = jaBipado ? (existente.status || S.NO_PISO) :
             statusCsv === 'PENDENTE' ? S.EM_ROTA : statusCsv === 'INSUCESSO' ? S.COM_DRIVER : (existente && existente.status || S.COM_DRIVER);
           const anterior = anteriores.get(id);
-          return { id, statusCsv, novoStatus, cidade: Object.prototype.hasOwnProperty.call(r, 'CIDADE') ? r.CIDADE.trim() : extractCity(r.ENDERECO), motorista: r.MOTORISTA || '', motivoSistematico: r.MOTIVO || '', motivoReal: anterior && anterior.motivoAlterado ? anterior.motivoReal : existente && existente.motivo_real || '', reversao: anterior && anterior.reversaoAlterada ? anterior.reversao : existente && existente.tentativa_reversao === true ? 'sim' : existente && existente.tentativa_reversao === false ? 'nao' : '', motivoAlterado: !!(anterior && anterior.motivoAlterado), reversaoAlterada: !!(anterior && anterior.reversaoAlterada), jaBipado, row: r, existente };
+          return { id, statusCsv, novoStatus, cidade: Object.prototype.hasOwnProperty.call(r, 'CIDADE') ? r.CIDADE.trim() : extractCity(r.ENDERECO), motorista: r.MOTORISTA || '', motivoSistematico: colunaMotivo ? r[colunaMotivo] || '' : '', motivoReal: anterior && anterior.motivoAlterado ? anterior.motivoReal : existente && existente.motivo_real || '', reversao: anterior && anterior.reversaoAlterada ? anterior.reversao : existente && existente.tentativa_reversao === true ? 'sim' : existente && existente.tentativa_reversao === false ? 'nao' : '', motivoAlterado: !!(anterior && anterior.motivoAlterado), reversaoAlterada: !!(anterior && anterior.reversaoAlterada), jaBipado, row: r, existente };
         });
         const body = $('#imp-preview-body', container);
         body.innerHTML = '';

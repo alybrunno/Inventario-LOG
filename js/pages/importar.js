@@ -76,6 +76,7 @@
 
     previewBtn.addEventListener('click', async () => {
       const current = ++generation;
+      const anteriores = new Map(preview.map(p => [p.id, p]));
       preview = []; confirmBtn.disabled = true; previewCard.hidden = true; previewBtn.disabled = true;
       try {
         const rows = parsedRows;
@@ -89,18 +90,19 @@
           const jaBipado = existente && existente.bipado_fisicamente === true;
           const novoStatus = jaBipado ? (existente.status || S.NO_PISO) :
             statusCsv === 'PENDENTE' ? S.EM_ROTA : statusCsv === 'INSUCESSO' ? S.COM_DRIVER : (existente && existente.status || S.COM_DRIVER);
-          return { id, statusCsv, novoStatus, cidade: Object.prototype.hasOwnProperty.call(r, 'CIDADE') ? r.CIDADE.trim() : extractCity(r.ENDERECO), motorista: r.MOTORISTA || '', motivoSistematico: r.MOTIVO || '', motivoReal: existente && existente.motivo_real || '', reversao: existente && existente.tentativa_reversao === true ? 'sim' : existente && existente.tentativa_reversao === false ? 'nao' : '', motivoAlterado: false, reversaoAlterada: false, jaBipado, row: r, existente };
+          const anterior = anteriores.get(id);
+          return { id, statusCsv, novoStatus, cidade: Object.prototype.hasOwnProperty.call(r, 'CIDADE') ? r.CIDADE.trim() : extractCity(r.ENDERECO), motorista: r.MOTORISTA || '', motivoSistematico: r.MOTIVO || '', motivoReal: anterior && anterior.motivoAlterado ? anterior.motivoReal : existente && existente.motivo_real || '', reversao: anterior && anterior.reversaoAlterada ? anterior.reversao : existente && existente.tentativa_reversao === true ? 'sim' : existente && existente.tentativa_reversao === false ? 'nao' : '', motivoAlterado: !!(anterior && anterior.motivoAlterado), reversaoAlterada: !!(anterior && anterior.reversaoAlterada), jaBipado, row: r, existente };
         });
         const body = $('#imp-preview-body', container);
         body.innerHTML = '';
         preview.forEach(p => {
           const tr = el('article', { class: 'import-package' });
-          tr.innerHTML = `<div class="import-package-heading"><strong>Pacote ${escapeHtml(p.id)}</strong><span>${statusBadge(p.novoStatus)}${p.jaBipado ? ' — Ignorado (já registrado fisicamente)' : ''}</span></div><div class="import-package-info"><div><b>Status CSV:</b> ${escapeHtml(p.statusCsv || 'Não informado')}</div><div><b>Cidade:</b> ${escapeHtml(p.cidade || 'Não informado')}</div><div><b>Motorista:</b> ${escapeHtml(p.motorista || 'Não informado')}</div><div><b>Motivo sistemático (CSV):</b> ${escapeHtml(p.motivoSistematico || 'Não informado')}</div></div><div class="import-package-fields"><label>Motivo real<input type="text" aria-label="Motivo real do pacote ${escapeHtml(p.id)}" value="${escapeHtml(p.motivoReal)}" /></label><label>Confirmação de tentativa de entrega, contato ou comprovação<select aria-label="Confirmação de tentativa do pacote ${escapeHtml(p.id)}"><option value="">Não informado</option><option value="sim">Sim</option><option value="nao">Não</option></select></label></div>${p.existente ? U.pacoteDetalhes(p.existente) : '<span class="muted small">Pacote novo</span>'}`;
-          const motivo = $('input', tr);
-          const reversao = $('select', tr);
+          tr.innerHTML = `<div class="import-package-heading"><strong>Pacote ${escapeHtml(p.id)}</strong><span>${statusBadge(p.novoStatus)}${p.jaBipado ? ' — Ignorado (já registrado fisicamente)' : ''}</span></div><div class="import-package-info"><div><b>Status CSV:</b> ${escapeHtml(p.statusCsv || 'Não informado')}</div><div><b>Cidade:</b> ${escapeHtml(p.cidade || 'Não informado')}</div><div><b>Motorista:</b> ${escapeHtml(p.motorista || 'Não informado')}</div><div><b>Motivo sistemático (CSV):</b> ${escapeHtml(p.motivoSistematico || 'Não informado')}</div></div><div class="import-package-fields"><label>Motivo real<select data-campo="motivo" aria-label="Motivo real do pacote ${escapeHtml(p.id)}">${U.motivoOptions(p.motivoReal)}</select></label><label>Confirmação de tentativa de entrega, contato ou comprovação<select data-campo="reversao" aria-label="Confirmação de tentativa do pacote ${escapeHtml(p.id)}"><option value="">Não informado</option><option value="sim">Sim</option><option value="nao">Não</option></select></label></div>${p.existente ? U.pacoteDetalhes(p.existente) : '<span class="muted small">Pacote novo</span>'}`;
+          const motivo = $('[data-campo="motivo"]', tr);
+          const reversao = $('[data-campo="reversao"]', tr);
           reversao.value = p.reversao;
           motivo.disabled = reversao.disabled = !!p.jaBipado;
-          motivo.addEventListener('input', () => { p.motivoReal = motivo.value; p.motivoAlterado = true; });
+          motivo.addEventListener('change', () => { p.motivoReal = motivo.value; p.motivoAlterado = true; });
           reversao.addEventListener('change', () => { p.reversao = reversao.value; p.reversaoAlterada = true; });
           body.appendChild(tr);
         });
@@ -131,7 +133,7 @@
         for (const p of preview) {
           const r = p.row;
           const dados = { id_pacote: p.id, rota: r.ROTA || '', motivo_sistematico: p.motivoSistematico, motorista: p.motorista, cidade: p.cidade, status_csv: p.statusCsv, data_rota: dataRota, transportadora, operador_importacao: operador.uid, operador_importacao_nome: operador.nome };
-          const resultado = await DB.importarPacote(p.id, dados, p.statusCsv, { motivoReal: p.motivoAlterado, motivo_real: p.motivoReal.trim(), reversao: p.reversaoAlterada, tentativa_reversao: p.reversao === 'sim' ? true : p.reversao === 'nao' ? false : null });
+          const resultado = await DB.importarPacote(p.id, dados, p.statusCsv, { motivoReal: p.motivoAlterado, motivo_real: p.motivoReal, reversao: p.reversaoAlterada, tentativa_reversao: p.reversao === 'sim' ? true : p.reversao === 'nao' ? false : null });
           if (resultado === 'criado') criados++;
           else if (resultado === 'ignorado') ignorados++;
           else atualizados++;

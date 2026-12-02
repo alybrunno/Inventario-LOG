@@ -81,10 +81,10 @@
     form.innerHTML = `
       ${!pacote.status ? `<label>Status anterior <select id="f-status-anterior" required><option value="">Selecione</option>${U.STATUS_ORDER.filter(status => status !== S.NO_PISO).map(status => `<option value="${escapeHtml(status)}">${escapeHtml(status)}</option>`).join('')}</select></label>` : ''}
       <label>Motivo sistemático (editável)
-        <input type="text" id="f-motsis" value="${escapeHtml(pacote.motivo_sistematico || '')}" />
+        <select id="f-motsis">${U.motivoOptions(pacote.motivo_sistematico)}</select>
       </label>
       <label>Motivo real (conferência)
-        <input type="text" id="f-motreal" value="${escapeHtml(pacote.motivo_real || '')}" placeholder="Ex: cliente ausente" />
+        <select id="f-motreal">${U.motivoOptions(pacote.motivo_real)}</select>
       </label>
       <label>Motorista
         <input type="text" id="f-motorista" value="${escapeHtml(pacote.motorista || '')}" />
@@ -109,8 +109,8 @@
   }
 
   async function confirmar(container, pacote, form) {
-    const motsis = $('#f-motsis', form).value.trim();
-    const motreal = $('#f-motreal', form).value.trim();
+    const motsis = $('#f-motsis', form).value;
+    const motreal = $('#f-motreal', form).value;
     const motorista = $('#f-motorista', form).value.trim();
     const cidade = $('#f-cidade', form).value.trim();
     const reversaoVal = $('#f-reversao', form).value;

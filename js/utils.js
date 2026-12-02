@@ -68,6 +68,27 @@
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
+  const MOTIVOS = Object.freeze([
+    'O pacote foi perdido',
+    'Não pertence à minha região de entrega',
+    'Fica em uma área inacessível',
+    'O pacote estava avariado',
+    'O cliente mudou de endereço',
+    'Tentativa de roubo',
+    'Não havia ninguém no endereço',
+    'Não encontrei o endereço',
+    'Endereço não visitado',
+    'Recusaram a entrega'
+  ]);
+
+  function motivoOptions(valor) {
+    const atual = valor == null ? '' : String(valor);
+    const valorHtml = escapeHtml(atual).replace(/\r/g, '&#13;').replace(/\n/g, '&#10;').replace(/\t/g, '&#9;');
+    const legado = atual && !MOTIVOS.includes(atual)
+      ? `<option value="${valorHtml}" selected>${escapeHtml(atual)} (valor anterior)</option>` : '';
+    return `<option value=""${atual === '' ? ' selected' : ''}>Selecione o motivo</option>${legado}${MOTIVOS.map(motivo => `<option value="${escapeHtml(motivo)}"${motivo === atual ? ' selected' : ''}>${escapeHtml(motivo)}</option>`).join('')}`;
+  }
+
   // ---- Toast ----
   function toast(msg, type = '', ms = 3200) {
     const c = document.getElementById('toast-container');
@@ -276,7 +297,7 @@
 
   window.U = {
     STATUS, STATUS_ORDER, FINALIZADOS, STATUS_CLASS, statusBadge,
-    el, $, $$, escapeHtml, toast, modal, confirmDialog,
+    el, $, $$, escapeHtml, MOTIVOS, motivoOptions, toast, modal, confirmDialog,
     extractCity, todayISO, parseDateFlexible, daysBetween, fmtDate, fmtDateTime,
     parseCSV, pacoteCampos, pacoteLink, pacoteDetalhes, enriquecerPacotes, beep, uid, normalizeId, debounce
   };

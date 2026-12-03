@@ -28,7 +28,8 @@
           beep(false);
           return;
         }
-        const numeroAtual = Number(pacote.tentativa_numero || 1);
+        if (pacote.reserva_ativa) { area.innerHTML = '<p>Pacote reservado em outro grupo; não é possível registrar saída.</p>'; beep(false); return; }
+        const numeroAtual = U.tentativasRealizadas(pacote);
         if (numeroAtual >= 3) {
           area.innerHTML = `<p><b>Pacote:</b> ${escapeHtml(id)} ${statusBadge(pacote.status)}</p><div class="aviso-devolucao" role="alert">Limite de 3 tentativas atingido — enviar para devolução<br><span class="badge badge-devolucao">Enviar para devolução</span></div><p>Tentativas: ${escapeHtml(pacote.tentativa_numero)}</p>`;
           beep(false);
@@ -39,8 +40,8 @@
           beep(false);
           return;
         }
-        if (pacote.status !== S.NO_PISO) {
-          area.innerHTML = '<p>Somente pacotes com status Pacote No Piso podem sair para nova tentativa.</p>';
+        if (![S.NO_PISO, S.PARA_3TENT].includes(pacote.status)) {
+          area.innerHTML = '<p>Somente pacotes No Piso ou Para 3ª tentativa podem sair para nova tentativa.</p>';
           beep(false);
           return;
         }

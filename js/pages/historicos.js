@@ -112,7 +112,7 @@
 
     const tipoLabel = {
       importacao_sistematica: 'Importação', registro_fisico: 'Reg. Físico', tentativa_entrega: 'Tentativa de entrega', segunda_tentativa: '2ª tentativa',
-      devolucao: 'Devolução', atualizacao_lote: 'Lote', exclusao: 'Exclusão'
+      devolucao: 'Devolução', ambulancia: 'Ambulância', atualizacao_lote: 'Lote', exclusao: 'Exclusão'
     };
 
     body.innerHTML = '';

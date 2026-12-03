@@ -34,7 +34,7 @@
       <div class="card" id="imp-preview-card" hidden>
         <h3>Prévia <span class="pill-count" id="imp-count">0</span></h3>
         <div id="imp-summary"></div>
-        <p class="muted small">Confirmação significa tentativa efetiva de entrega, contato ou comprovação; não significa nova entrega. Pacotes já registrados fisicamente serão ignorados integralmente. Campos não alterados preservam os dados operacionais existentes.</p>
+        <p class="muted small">Confirmação significa tentativa efetiva de entrega, contato ou comprovação; não significa nova entrega. Pacotes já registrados fisicamente serão ignorados integralmente. Pacotes reservados mantêm o status da reserva; os demais campos seguem as regras normais.</p>
         <div id="imp-preview-body" class="import-preview-list"></div>
       </div>`;
 
@@ -90,7 +90,7 @@
           const statusCsv = (r.STATUS || '').trim().toUpperCase();
           const existente = mapEx.get(id);
           const jaBipado = existente && existente.bipado_fisicamente === true;
-          const novoStatus = jaBipado ? (existente.status || S.NO_PISO) :
+          const novoStatus = jaBipado || existente && existente.reserva_ativa ? (existente.status || S.NO_PISO) :
             statusCsv === 'PENDENTE' ? S.EM_ROTA : statusCsv === 'INSUCESSO' ? S.COM_DRIVER : (existente && existente.status || S.COM_DRIVER);
           const anterior = anteriores.get(id);
           return { id, statusCsv, novoStatus, cidade: Object.prototype.hasOwnProperty.call(r, 'CIDADE') ? r.CIDADE.trim() : extractCity(r.ENDERECO), motorista: r.MOTORISTA || '', motivoSistematico: colunaMotivo ? r[colunaMotivo] || '' : '', motivoReal: anterior && anterior.motivoAlterado ? anterior.motivoReal : existente && existente.motivo_real || '', reversao: anterior && anterior.reversaoAlterada ? anterior.reversao : existente && existente.tentativa_reversao === true ? 'sim' : existente && existente.tentativa_reversao === false ? 'nao' : '', motivoAlterado: !!(anterior && anterior.motivoAlterado), reversaoAlterada: !!(anterior && anterior.reversaoAlterada), jaBipado, row: r, existente };
@@ -131,17 +131,24 @@
       previewCard.querySelectorAll('input, select').forEach(control => { control.disabled = true; });
       confirmBtn.textContent = 'Processando...';
       try {
-        let criados = 0, atualizados = 0, ignorados = 0;
+        let criados = 0, atualizados = 0, ignorados = 0, reservados = 0;
+        const devolucoesAbertas = await DB.listDevolucoes('aberta');
+        const gruposPorPacote = new Map();
+        devolucoesAbertas.forEach(devolucao => (devolucao.pacotes || []).forEach(id => {
+          id = normalizeId(id);
+          if (!gruposPorPacote.has(id)) gruposPorPacote.set(id, []);
+          gruposPorPacote.get(id).push(devolucao.id);
+        }));
         for (const p of preview) {
           const r = p.row;
           const dados = { id_pacote: p.id, rota: r.ROTA || '', motivo_sistematico: p.motivoSistematico, motorista: p.motorista, cidade: p.cidade, status_csv: p.statusCsv, data_rota: dataRota, transportadora, operador_importacao: operador.uid, operador_importacao_nome: operador.nome };
-          const resultado = await DB.importarPacote(p.id, dados, p.statusCsv, { motivoReal: p.motivoAlterado, motivo_real: p.motivoReal, reversao: p.reversaoAlterada, tentativa_reversao: p.reversao === 'sim' ? true : p.reversao === 'nao' ? false : null });
+          const resultado = await DB.importarPacote(p.id, dados, p.statusCsv, { devolucoesAbertas: gruposPorPacote.get(p.id) || [], motivoReal: p.motivoAlterado, motivo_real: p.motivoReal, reversao: p.reversaoAlterada, tentativa_reversao: p.reversao === 'sim' ? true : p.reversao === 'nao' ? false : null });
           if (resultado === 'criado') criados++;
           else if (resultado === 'ignorado') ignorados++;
-          else atualizados++;
+          else { atualizados++; if (resultado === 'atualizado_reservado') reservados++; }
         }
-        await DB.addHistorico({ tipo: 'importacao_sistematica', operador: operador.uid, operador_nome: operador.nome, detalhes: { total: preview.length, criados, atualizados, ignorados, data_rota: dataRota, transportadora } });
-        toast(`Importado: ${criados} novos, ${atualizados} atualizados, ${ignorados} ignorados (já registrados fisicamente).`, 'ok', 5000);
+        await DB.addHistorico({ tipo: 'importacao_sistematica', operador: operador.uid, operador_nome: operador.nome, detalhes: { total: preview.length, criados, atualizados, ignorados, reservados, data_rota: dataRota, transportadora } });
+        toast(`Importado: ${criados} novos, ${atualizados} atualizados (${reservados} com status de reserva preservado), ${ignorados} ignorados (já registrados fisicamente).`, 'ok', 5000);
         preview = []; parsedRows = [];
         Router.navigate('importar');
       } catch (e) {

@@ -9,6 +9,12 @@
     NO_PISO: 'Pacote No Piso',
     MOTORISTA_2TENT: 'Pacote Com Motorista 2ª Tentativa',
     MOTORISTA_3TENT: 'Pacote Com Motorista 3ª Tentativa',
+    AGUARDANDO_RETIRADA: 'Aguardando retirada',
+    PARA_3TENT: 'Para 3ª tentativa',
+    PARA_DEVOLUCAO: 'Para devolução',
+    AMBULANCIA_2: 'Ambulância - Com driver 2ª Tentativa',
+    AMBULANCIA_3: 'Ambulância - Com driver 3ª Tentativa',
+    AMBULANCIA_MAIS: 'Ambulância - Com driver — Mais de 3 tentativas',
     AGUARDANDO_DEV: 'Pacote Aguardando Devolução',
     DEV_2TENT: 'Aguardando Devolução 2ª Tentativa',
     DEVOLVIDO: 'Pacote Devolvido',
@@ -18,6 +24,7 @@
 
   const STATUS_ORDER = [
     STATUS.EM_ROTA, STATUS.COM_DRIVER, STATUS.NO_PISO, STATUS.MOTORISTA_2TENT, STATUS.MOTORISTA_3TENT,
+    STATUS.AGUARDANDO_RETIRADA, STATUS.PARA_3TENT, STATUS.AMBULANCIA_2, STATUS.AMBULANCIA_3, STATUS.AMBULANCIA_MAIS, STATUS.PARA_DEVOLUCAO,
     STATUS.AGUARDANDO_DEV, STATUS.DEV_2TENT, STATUS.DEVOLVIDO,
     STATUS.ENTREGUE, STATUS.RESOLVIDO
   ];
@@ -31,12 +38,26 @@
     [STATUS.NO_PISO]: 'st-no-piso',
     [STATUS.MOTORISTA_2TENT]: 'st-motorista-2tent',
     [STATUS.MOTORISTA_3TENT]: 'st-motorista-3tent',
+    [STATUS.AGUARDANDO_RETIRADA]: 'st-aguardando',
+    [STATUS.PARA_3TENT]: 'st-motorista-3tent',
+    [STATUS.PARA_DEVOLUCAO]: 'st-devolvido',
+    [STATUS.AMBULANCIA_2]: 'st-motorista-2tent',
+    [STATUS.AMBULANCIA_3]: 'st-motorista-3tent',
+    [STATUS.AMBULANCIA_MAIS]: 'st-aguardando',
     [STATUS.AGUARDANDO_DEV]: 'st-aguardando',
     [STATUS.DEV_2TENT]: 'st-2tent',
     [STATUS.DEVOLVIDO]: 'st-devolvido',
     [STATUS.ENTREGUE]: 'st-entregue',
     [STATUS.RESOLVIDO]: 'st-resolvido'
   };
+
+  function tentativasRealizadas(pacote) {
+    const numero = Number(pacote.tentativa_numero);
+    if (pacote.tentativa_numero != null && pacote.tentativa_numero !== '' && (!Number.isInteger(numero) || numero < 1)) throw new Error('Número de tentativas inválido no cadastro.');
+    const terceira = pacote.terceira_tentativa_em || pacote.terceira_tentativa_operador || pacote.precisa_devolucao === true || [STATUS.MOTORISTA_3TENT, STATUS.AMBULANCIA_3, STATUS.AMBULANCIA_MAIS, STATUS.PARA_DEVOLUCAO].includes(pacote.status);
+    const segunda = pacote.segunda_tentativa_em || pacote.segunda_tentativa_operador || [STATUS.MOTORISTA_2TENT, STATUS.AMBULANCIA_2, STATUS.PARA_3TENT].includes(pacote.status);
+    return Math.max(Number.isInteger(numero) && numero >= 1 ? numero : 1, terceira ? 3 : segunda ? 2 : 1);
+  }
 
   function statusBadge(status) {
     const cls = STATUS_CLASS[status] || 'st-resolvido';
@@ -221,6 +242,7 @@
       ['UID importação', texto(p.operador_importacao)], ['Data da rota', data(p.data_rota)], ['Importado em', instante(p.importado_em)],
       ['Operador do último registro físico (histórico)', texto(fisico && fisico.nome)], ['UID do registro físico', texto(fisico && fisico.uid)],
       ['Devolução', texto(p.devolucao_id)], ['Número da tentativa', texto(p.tentativa_numero)], ['Precisa de devolução', booleano(p.precisa_devolucao)], ['Sinalizado para devolução em', instante(p.precisa_devolucao_em)],
+      ['Pacote faltante', booleano(p.pacote_faltante)], ['Faltante em', instante(p.pacote_faltante_em)], ['Ambulância da falta', texto(p.pacote_faltante_ambulancia_id)], ['Reserva ativa', p.reserva_ativa ? texto(p.reserva_ativa.tipo) + ' — ' + texto(p.reserva_ativa.id) : 'Não informado'],
       ['Última tentativa em', instante(p.ultima_tentativa_em)], ['Operador da última tentativa', texto(p.ultima_tentativa_operador_nome)], ['UID da última tentativa', texto(p.ultima_tentativa_operador)],
       ['Saída para 2ª tentativa em', instante(p.segunda_tentativa_em)], ['Operador da 2ª tentativa', texto(p.segunda_tentativa_operador_nome)],
       ['UID da 2ª tentativa', texto(p.segunda_tentativa_operador)], ['Saída para 3ª tentativa em', instante(p.terceira_tentativa_em)], ['Operador da 3ª tentativa', texto(p.terceira_tentativa_operador_nome)], ['UID da 3ª tentativa', texto(p.terceira_tentativa_operador)], ['Criado em', instante(p.criado_em)], ['Atualizado em', instante(p.atualizado_em)]
@@ -233,7 +255,7 @@
   }
 
   function pacoteDetalhes(p) {
-    return `<div>${pacoteLink(p.id || p.id_pacote)} ${p.precisa_devolucao === true && p.status === STATUS.NO_PISO ? '<span class="badge badge-devolucao">Enviar para devolução</span>' : ''}</div><details><summary>Dados completos: ${escapeHtml(p.id || p.id_pacote || 'Não informado')}</summary><div style="white-space:normal;overflow-wrap:anywhere">${pacoteCampos(p).map(([nome, valor]) => `<div><b>${escapeHtml(nome)}:</b> ${escapeHtml(valor)}</div>`).join('')}</div></details>`;
+    return `<div>${pacoteLink(p.id || p.id_pacote)} ${p.status === STATUS.PARA_DEVOLUCAO || p.precisa_devolucao === true && p.status === STATUS.NO_PISO ? '<span class="badge badge-devolucao">Enviar para devolução</span>' : ''} ${p.pacote_faltante === true ? '<span class="badge badge-devolucao">Pacote faltante</span>' : ''}</div><details><summary>Dados completos: ${escapeHtml(p.id || p.id_pacote || 'Não informado')}</summary><div style="white-space:normal;overflow-wrap:anywhere">${pacoteCampos(p).map(([nome, valor]) => `<div><b>${escapeHtml(nome)}:</b> ${escapeHtml(valor)}</div>`).join('')}</div></details>`;
   }
 
   async function enriquecerPacotes(pacotes) {
@@ -309,7 +331,7 @@
   function debounce(fn, ms = 300) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 
   window.U = {
-    STATUS, STATUS_ORDER, FINALIZADOS, STATUS_CLASS, statusBadge,
+    STATUS, STATUS_ORDER, FINALIZADOS, STATUS_CLASS, statusBadge, tentativasRealizadas,
     el, $, $$, escapeHtml, MOTIVOS, motivoOptions, toast, modal, confirmDialog,
     extractCity, todayISO, parseDateFlexible, daysBetween, fmtDate, fmtDateTime,
     parseCSV, pacoteCampos, pacoteLink, pacoteDetalhes, enriquecerPacotes, beep, uid, normalizeId, debounce

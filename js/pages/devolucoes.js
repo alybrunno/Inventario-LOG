@@ -62,10 +62,12 @@
         bDel.addEventListener('click', async () => {
           if (!Auth.requireDelete()) return;
           if (!await confirmDialog('Apagar esta devolução? Os pacotes NÃO terão o status revertido automaticamente.', { title: 'Apagar devolução', danger: true })) return;
-          await DB.deleteDevolucao(d.id);
-          await DB.addHistorico({ tipo: 'exclusao', operador: Auth.current().uid, detalhes: { alvo: 'devolucao', id: d.id } });
-          toast('Devolução apagada.', 'ok');
-          await listar(container);
+          try {
+            await DB.deleteDevolucao(d.id);
+            await DB.addHistorico({ tipo: 'exclusao', operador: Auth.current().uid, detalhes: { alvo: 'devolucao', id: d.id } });
+            toast('Devolução apagada.', 'ok');
+            await listar(container);
+          } catch (e) { toast('Não foi possível apagar: ' + (e.message || e), 'error'); }
         });
         btns.appendChild(bDel);
       }
@@ -83,6 +85,7 @@
       incluidos = (dev.pacotes || []).slice();
     }
 
+    const jaIncluidos = new Set(incluidos);
     const detalhesPacotes = new Map((await U.enriquecerPacotes(await DB.getPacotes(incluidos))).map(p => [p.id, p]));
     const body = el('div');
     body.innerHTML = `
@@ -97,8 +100,8 @@
       actions: [
         { label: 'Fechar', class: 'btn-ghost' },
         { label: 'Salvar Devolução', class: 'btn-primary', keepOpen: true, onClick: async (close) => {
-          await salvar();
-          close();
+          try { if (await salvar()) close(); }
+          catch (e) { toast('Não foi possível salvar a devolução: ' + (e.message || e), 'error'); }
           return false;
         } }
       ]
@@ -126,6 +129,7 @@
       if (incluidos.includes(id)) { toast('Pacote já incluído.', 'warn'); beep(false); return; }
       const pacote = await DB.getPacote(id);
       if (!pacote) { toast(`Pacote ${id} não existe no inventário.`, 'error'); beep(false); return; }
+      if (pacote.reserva_ativa) { toast('Pacote reservado em outro grupo.', 'error'); beep(false); return; }
       detalhesPacotes.set(id, (await U.enriquecerPacotes([pacote]))[0]);
       incluidos.push(id);
       beep(true);
@@ -138,23 +142,21 @@
       if (!devId) {
         devId = await DB.createDevolucao({ operador_criacao: operador ? operador.uid : null, pacotes: incluidos });
       } else {
-        await DB.updateDevolucao(devId, { pacotes: incluidos });
-      }
-      // marca pacotes como aguardando devolução + histórico
-      for (const id of incluidos) {
-        const p = await DB.getPacote(id);
-        if (!p) continue;
-        if (p.status !== S.AGUARDANDO_DEV) {
-          await DB.setStatus(p, S.AGUARDANDO_DEV, {
-            operador: operador ? operador.uid : null, tipo: 'devolucao',
-            detalhes: { acao: 'incluido_devolucao', devolucao_id: devId },
-            extra: { devolucao_id: devId }
-          });
+        const removidos = [...jaIncluidos].filter(id => !incluidos.includes(id));
+        for (const id of removidos) {
+          await DB.removerPacoteDevolucao(devId, id, operador);
+          jaIncluidos.delete(id);
+        }
+        const novos = incluidos.filter(id => !jaIncluidos.has(id));
+        if (novos.length) {
+          await DB.adicionarPacotesDevolucao(devId, novos, operador ? operador.uid : null);
+          novos.forEach(id => jaIncluidos.add(id));
         }
       }
       await Scanner.stop();
       toast(`Devolução ${devId} salva com ${incluidos.length} pacotes.`, 'ok');
       await listar(container);
+      return true;
     }
   }
 
@@ -183,7 +185,9 @@
       actions: [
         { label: 'Cancelar', class: 'btn-ghost', onClick: () => { Scanner.stop(); } },
         { label: 'Concluir Conferência', class: 'btn-primary', keepOpen: true, onClick: async (close) => {
-          await concluir(); close(); return false;
+          try { await concluir(); close(); }
+          catch (e) { toast('Não foi possível concluir a conferência: ' + (e.message || e), 'error', 9000); }
+          return false;
         } }
       ]
     });
@@ -220,10 +224,10 @@
         const ok = await confirmDialog(`⚠ Pacote ${id} NÃO está nesta devolução! Deseja criar uma NOVA devolução para ele?`, { title: 'Pacote fora da lista' });
         if (ok) {
           const operador = Auth.current();
-          const p = await DB.getPacote(id);
-          const novoId = await DB.createDevolucao({ operador_criacao: operador ? operador.uid : null, pacotes: [id] });
-          if (p) await DB.setStatus(p, S.AGUARDANDO_DEV, { operador: operador ? operador.uid : null, tipo: 'devolucao', detalhes: { acao: 'nova_devolucao_bip_fora', devolucao_id: novoId }, extra: { devolucao_id: novoId } });
-          toast(`Nova devolução ${novoId} criada para ${id}.`, 'ok');
+          try {
+            const novoId = await DB.createDevolucao({ operador_criacao: operador ? operador.uid : null, pacotes: [id] });
+            toast(`Nova devolução ${novoId} criada para ${id}.`, 'ok');
+          } catch (e) { toast('Não foi possível criar a devolução: ' + (e.message || e), 'error'); }
         }
       }
     });

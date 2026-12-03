@@ -1,0 +1,120 @@
+(function () {
+  const { $, el, escapeHtml, toast, beep, normalizeId, confirmDialog } = U;
+
+  async function render(container) {
+    container.innerHTML = `<h2 class="page-title">Ambulância</h2><div class="btn-row"><button class="btn btn-primary" id="amb-nova">+ Nova Ambulância</button></div><div class="card"><h3>Ambulâncias</h3><div id="amb-lista"><p class="empty">Carregando...</p></div></div>`;
+    $('#amb-nova', container).addEventListener('click', () => criar(container));
+    await listar(container);
+  }
+
+  async function listar(container) {
+    const lista = $('#amb-lista', container);
+    try {
+      const grupos = await DB.listAmbulancias();
+      lista.innerHTML = '';
+      if (!grupos.length) { lista.innerHTML = '<p class="empty">Nenhuma Ambulância cadastrada.</p>'; return; }
+      grupos.forEach(grupo => {
+        const item = el('div', { class: 'list-item' });
+        const estado = { aguardando_retirada: 'Aguardando retirada', finalizando: 'Finalização pendente', expedida: 'Expedida' }[grupo.status] || grupo.status;
+        item.innerHTML = `<div class="grow"><b>${escapeHtml(grupo.nome)}</b><div class="muted small">${escapeHtml(grupo.motorista)} · ${escapeHtml(U.fmtDate(grupo.data_saida))} · ${(grupo.itens || []).length} pacote(s) · ${escapeHtml(estado)}</div></div>`;
+        const botao = el('button', { class: 'btn btn-ghost btn-sm', text: grupo.status === 'aguardando_retirada' ? 'Conferir' : grupo.status === 'finalizando' ? 'Retomar finalização' : 'Consultar' });
+        botao.addEventListener('click', () => conferir(container, grupo));
+        item.appendChild(botao);
+        lista.appendChild(item);
+      });
+    } catch (e) { lista.innerHTML = `<p class="empty">Não foi possível carregar as Ambulâncias: ${escapeHtml(e.message || e)}</p>`; }
+  }
+
+  function criar(container) {
+    const id = U.uid('AMB-');
+    const pacotes = new Map();
+    let ocupada = false;
+    let pendente = null;
+    const body = el('div');
+    body.innerHTML = `<label>Nome da Ambulância <input id="amb-nome" required></label><label>Motorista <input id="amb-motorista" required></label><label>Data de saída <input id="amb-data" type="date" required></label><div id="amb-scanner"></div><h4>Pacotes</h4><div id="amb-itens"></div>`;
+    function desenhar() {
+      const area = $('#amb-itens', body);
+      area.innerHTML = '';
+      if (!pacotes.size) { area.innerHTML = '<p class="empty">Nenhum pacote adicionado.</p>'; return; }
+      pacotes.forEach((pacote, pacoteId) => {
+        const item = el('div', { class: 'list-item' });
+        item.innerHTML = `<span class="grow">${escapeHtml(pacoteId)} ${U.statusBadge(pacote.status)}${U.tentativasRealizadas(pacote) >= 3 ? '<span class="badge badge-devolucao">Deveria ir para devolução</span>' : ''}</span>`;
+        const remover = el('button', { class: 'btn btn-ghost btn-sm', text: 'Remover' });
+        remover.addEventListener('click', () => { if (!pendente) { pacotes.delete(pacoteId); desenhar(); } });
+        item.appendChild(remover); area.appendChild(item);
+      });
+    }
+    Scanner.mount($('#amb-scanner', body), async valor => {
+      const pacoteId = normalizeId(valor);
+      if (pendente || ocupada) return;
+      if (pacotes.has(pacoteId)) { toast('Pacote já incluído.', 'warn'); beep(false); return; }
+      ocupada = true;
+      try {
+        const pacote = await DB.getPacote(pacoteId);
+        if (!pacote) throw new Error('Pacote não cadastrado.');
+        if (pacote.reserva_ativa) throw new Error('Pacote já reservado em outro grupo.');
+        if (U.FINALIZADOS.includes(pacote.status)) throw new Error('Pacote já finalizado.');
+        const abertas = await DB.listDevolucoes('aberta');
+        if (abertas.some(dev => (dev.pacotes || []).includes(pacoteId))) throw new Error('Pacote pertence a uma devolução aberta.');
+        const tentativas = U.tentativasRealizadas(pacote);
+        pacotes.set(pacoteId, pacote); desenhar();
+        if (tentativas >= 3) { beep(false); toast('Atenção: este pacote deveria ir para devolução. A inclusão é permitida como exceção.', 'warn', 7000); }
+        else beep(true);
+      } catch (e) { beep(false); toast(e.message || String(e), 'error'); }
+      finally { ocupada = false; }
+    });
+    desenhar();
+    U.modal({ title: 'Nova Ambulância', body, wide: true, actions: [
+      { label: 'Cancelar', class: 'btn-ghost', onClick: () => Scanner.stop() },
+      { label: 'Criar Ambulância', class: 'btn-primary', keepOpen: true, onClick: async close => {
+        if (ocupada) return false;
+        if (!pendente) pendente = { id, nome: $('#amb-nome', body).value.trim(), motorista: $('#amb-motorista', body).value.trim(), data_saida: $('#amb-data', body).value, pacotes: [...pacotes.keys()] };
+        if (!pendente.nome || !pendente.motorista || !pendente.data_saida || !pendente.pacotes.length) { pendente = null; toast('Informe nome, motorista, data de saída e pacotes.', 'warn'); return false; }
+        ocupada = true;
+        try { await DB.criarAmbulancia(pendente, Auth.current()); await Scanner.stop(); close(); toast('Ambulância criada; pacotes aguardam retirada.', 'ok'); await listar(container); }
+        catch (e) { toast('Não foi possível criar. Tente novamente com os mesmos dados ou consulte a lista: ' + (e.message || e), 'error', 9000); }
+        finally { ocupada = false; }
+        return false;
+      } }
+    ] });
+  }
+
+  async function conferir(container, grupo) {
+    const ids = (grupo.itens || []).map(item => item.id);
+    const conferidos = new Set(grupo.pacotes_conferidos || []);
+    const body = el('div');
+    const aberto = grupo.status === 'aguardando_retirada';
+    body.innerHTML = `<p>${escapeHtml(grupo.nome)} · ${escapeHtml(grupo.motorista)} · ${escapeHtml(U.fmtDate(grupo.data_saida))}</p>${aberto ? '<p class="muted small">Bipe os pacotes fisicamente conferidos.</p><div id="amb-conf-scanner"></div>' : ''}<div id="amb-conf-lista"></div>`;
+    function desenhar() {
+      $('#amb-conf-lista', body).innerHTML = ids.map(pacoteId => `<div class="list-item"><span class="mono grow">${escapeHtml(pacoteId)}</span><span>${conferidos.has(pacoteId) ? 'Conferido' : 'Faltante'}</span></div>`).join('');
+    }
+    desenhar();
+    if (aberto) Scanner.mount($('#amb-conf-scanner', body), valor => {
+      const pacoteId = normalizeId(valor);
+      if (!ids.includes(pacoteId)) { beep(false); toast('Pacote não pertence a esta Ambulância.', 'warn'); return; }
+      if (conferidos.has(pacoteId)) { toast('Pacote já conferido.', 'warn'); return; }
+      conferidos.add(pacoteId); beep(true); desenhar();
+    });
+    let ocupada = false;
+    U.modal({ title: 'Ambulância — ' + grupo.nome, body, wide: true, actions: [
+      { label: 'Fechar', class: 'btn-ghost', onClick: () => Scanner.stop() },
+      ...(grupo.status === 'expedida' ? [] : [{ label: aberto ? 'Finalizar conferência' : 'Retomar finalização', class: 'btn-primary', keepOpen: true, onClick: async close => {
+        if (ocupada) return false;
+        ocupada = true;
+        try {
+          if (aberto) {
+            const faltantes = ids.filter(pacoteId => !conferidos.has(pacoteId));
+            if (faltantes.length && !await confirmDialog(`Finalizar com ${faltantes.length} pacote(s) faltante(s): ${faltantes.join(', ')}? Eles serão liberados e marcados como faltantes.`, { title: 'Confirmar faltantes' })) return false;
+            await DB.congelarAmbulancia(grupo.id, [...conferidos], Auth.current(), faltantes.length > 0);
+          }
+          await DB.finalizarAmbulancia(grupo.id);
+          await Scanner.stop(); close(); toast('Ambulância expedida.', 'ok'); await listar(container);
+        } catch (e) { await Scanner.stop(); close(); toast('Não foi possível concluir. Consulte a lista e retome se estiver pendente: ' + (e.message || e), 'error', 9000); await listar(container); }
+        finally { ocupada = false; }
+        return false;
+      } }])
+    ] });
+  }
+
+  Router.register('ambulancia', { render });
+})();

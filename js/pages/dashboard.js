@@ -5,8 +5,8 @@
   const { el, statusBadge, STATUS_ORDER, FINALIZADOS, daysBetween, escapeHtml, modal } = window.U;
 
   // Pacotes pendentes que precisam de atenção (card "Total de pacotes").
-  const PENDENTES_TOTAL = [U.STATUS.EM_ROTA, U.STATUS.COM_DRIVER, U.STATUS.NO_PISO, U.STATUS.MOTORISTA_2TENT, U.STATUS.MOTORISTA_3TENT];
-  const precisaDevolucao = pacote => pacote.precisa_devolucao === true && pacote.status === U.STATUS.NO_PISO;
+  const PENDENTES_TOTAL = [U.STATUS.EM_ROTA, U.STATUS.COM_DRIVER, U.STATUS.NO_PISO, U.STATUS.MOTORISTA_2TENT, U.STATUS.MOTORISTA_3TENT, U.STATUS.AGUARDANDO_RETIRADA, U.STATUS.PARA_3TENT, U.STATUS.AMBULANCIA_2, U.STATUS.AMBULANCIA_3, U.STATUS.AMBULANCIA_MAIS];
+  const precisaDevolucao = pacote => pacote.status === U.STATUS.PARA_DEVOLUCAO || pacote.precisa_devolucao === true && pacote.status === U.STATUS.NO_PISO;
 
   let allPacotes = [];
   let listModal = null;
@@ -61,6 +61,7 @@
         <div class="stat ok clickable" data-filter="finalizados"><div class="num">${finalizados}</div><div class="lbl">Finalizados</div></div>
         <div class="stat danger clickable" data-filter="atraso" data-faixa="d15"><div class="num">${faixas.d15}</div><div class="lbl">Atraso 15+ dias</div></div>
         <div class="stat danger clickable" data-filter="precisa-devolucao"><div class="num">${pacotes.filter(precisaDevolucao).length}</div><div class="lbl">Precisam ir para devolução</div></div>
+        <div class="stat warn clickable" data-filter="faltantes"><div class="num">${pacotes.filter(p => p.pacote_faltante === true).length}</div><div class="lbl">Pacotes faltantes</div></div>
       </div>
 
       <div class="card">
@@ -135,6 +136,10 @@
       case 'precisa-devolucao':
         list = allPacotes.filter(precisaDevolucao);
         title = 'Precisam ir para devolução';
+        break;
+      case 'faltantes':
+        list = allPacotes.filter(p => p.pacote_faltante === true);
+        title = 'Pacotes faltantes';
         break;
       case 'status':
         list = allPacotes.filter(p => p.status === valor);

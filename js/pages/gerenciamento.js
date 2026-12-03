@@ -17,6 +17,7 @@
     insucesso_fisico: 'Insucesso físico',
     importacao: 'Importação',
     devolucao: 'Devolução',
+    ambulancia: 'Ambulância',
     atualizacao_lote: 'Atualização em lote',
     exclusao: 'Exclusão',
     exclusao_por_status: 'Exclusão por status',
@@ -68,6 +69,7 @@
               <option value="registro_fisico">Registro físico</option>
               <option value="importacao_sistematica">Importação</option>
               <option value="devolucao">Devolução</option>
+              <option value="ambulancia">Ambulância</option>
               <option value="atualizacao_lote">Atualização em lote</option>
               <option value="exclusao">Exclusão</option>
               <option value="exclusao_por_status">Exclusão por status</option>
@@ -88,7 +90,7 @@
 
       <div class="card" style="border:1px solid #d9534f">
         <h3 style="color:#b02a37">⚠ Apagar todos os dados</h3>
-        <p class="muted small">Remove <b>todos</b> os pacotes, histórico, devoluções e comprovantes. Essa ação não pode ser desfeita.</p>
+        <p class="muted small">Remove <b>todos</b> os pacotes, histórico, devoluções, Ambulâncias e comprovantes. Essa ação não pode ser desfeita.</p>
         <button class="btn btn-danger" id="ger-wipe-btn" style="margin-top:.4rem">Limpar toda a base</button>
       </div>
     `;
@@ -375,7 +377,7 @@
     const totalPacotes = pacotes.length;
 
     const ok1 = await confirmDialog(
-      `Isto removerá TODOS os dados: pacotes (${totalPacotes}), histórico, devoluções e comprovantes. Deseja continuar?`,
+      `Isto removerá TODOS os dados: pacotes (${totalPacotes}), histórico, devoluções, Ambulâncias e comprovantes. Deseja continuar?`,
       { title: '⚠ Limpar toda a base', danger: true }
     );
     if (!ok1) return;

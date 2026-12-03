@@ -15,6 +15,18 @@
   };
   const now = () => firebase.firestore.FieldValue.serverTimestamp();
 
+  function verificarReserva(pacote, tipo, id) {
+    const reserva = pacote && pacote.reserva_ativa;
+    if (reserva && (!tipo || reserva.tipo !== tipo || reserva.id !== id)) throw new Error('Pacote reservado em ' + (reserva.tipo === 'ambulancia' ? 'outra Ambulância' : 'uma devolução aberta') + '.');
+  }
+
+  async function verificarDevolucaoLegada(ids, permitida) {
+    const procurados = new Set(ids.map(normalizeId));
+    const abertas = await listDevolucoes('aberta');
+    const conflito = abertas.find(dev => dev.id !== permitida && (dev.pacotes || []).some(id => procurados.has(normalizeId(id))));
+    if (conflito) throw new Error('Pacote pertence à devolução aberta ' + conflito.id + '.');
+  }
+
   // ---------- PACOTES ----------
   async function getPacote(id) {
     id = normalizeId(id);
@@ -42,7 +54,13 @@
   // Cria/atualiza pacote com merge
   async function upsertPacote(id, data) {
     id = normalizeId(id);
-    await col.pacotes().doc(id).set({ ...data, atualizado_em: now() }, { merge: true });
+    await verificarDevolucaoLegada([id]);
+    const ref = col.pacotes().doc(id);
+    await db.runTransaction(async transaction => {
+      const snap = await transaction.get(ref);
+      if (snap.exists) verificarReserva(snap.data());
+      transaction.set(ref, { ...data, atualizado_em: now() }, { merge: true });
+    });
   }
 
   async function importarPacote(id, dados, statusCsv, alteracoes) {
@@ -51,9 +69,13 @@
       const snap = await transaction.get(ref);
       const existente = snap.exists ? snap.data() : null;
       if (existente && existente.bipado_fisicamente === true) return 'ignorado';
+      const grupos = await Promise.all((alteracoes.devolucoesAbertas || []).map(grupoId => transaction.get(col.devolucoes().doc(grupoId))));
+      const reservaLegada = grupos.some(grupo => grupo.exists && grupo.data().status === 'aberta' && grupo.data().tipo !== 'ambulancia' && (grupo.data().pacotes || []).some(pacoteId => normalizeId(pacoteId) === normalizeId(id)));
+      const reservado = !!(existente && (existente.reserva_ativa || reservaLegada));
       const dadosImportacao = { ...dados, atualizado_em: now(), importado_em: now() };
       delete dadosImportacao.endereco;
       if (existente) {
+        if (reservado) { delete dadosImportacao.status; delete dadosImportacao.reserva_ativa; }
         if (existente.motorista) delete dadosImportacao.motorista;
         ['rota', 'motivo_sistematico', 'motorista', 'cidade'].forEach(campo => {
           if (!dadosImportacao[campo]) delete dadosImportacao[campo];
@@ -66,8 +88,8 @@
         dadosImportacao.bipado_fisicamente = false;
         dadosImportacao.criado_em = now();
       } else {
-        if (statusCsv === 'PENDENTE') dadosImportacao.status = STATUS.EM_ROTA;
-        else if (statusCsv === 'INSUCESSO') dadosImportacao.status = STATUS.COM_DRIVER;
+        if (!reservado && statusCsv === 'PENDENTE') dadosImportacao.status = STATUS.EM_ROTA;
+        else if (!reservado && statusCsv === 'INSUCESSO') dadosImportacao.status = STATUS.COM_DRIVER;
       }
       const eventoRef = col.historico().doc();
       const detalhes = { dados_importados: Object.fromEntries(Object.entries(dadosImportacao).filter(([chave]) => !['atualizado_em', 'importado_em', 'criado_em'].includes(chave))) };
@@ -79,27 +101,37 @@
         operador: dados.operador_importacao || null, operador_nome: dados.operador_importacao_nome || null,
         data_hora: now(), detalhes
       });
-      return !existente ? 'criado' : 'atualizado';
+      return !existente ? 'criado' : reservado ? 'atualizado_reservado' : 'atualizado';
     });
   }
 
   async function deletePacote(id) {
-    await col.pacotes().doc(normalizeId(id)).delete();
+    await verificarDevolucaoLegada([id]);
+    const ref = col.pacotes().doc(normalizeId(id));
+    await db.runTransaction(async transaction => {
+      const snap = await transaction.get(ref);
+      if (snap.exists) verificarReserva(snap.data());
+      transaction.delete(ref);
+    });
   }
 
-  // Apaga em lote por lista de ids (chunks de 450 — limite de batch do Firestore é 500).
   async function deletePacotesByIds(ids) {
     ids = (ids || []).map(normalizeId).filter(Boolean);
+    await verificarDevolucaoLegada(ids);
     let apagados = 0;
-    for (let i = 0; i < ids.length; i += 225) {
-      const chunk = ids.slice(i, i + 225);
-      const batch = db.batch();
+    for (let i = 0; i < ids.length; i += 166) {
+      const chunk = ids.slice(i, i + 166);
       const operador = window.Auth && Auth.current() ? Auth.current() : null;
-      chunk.forEach(id => {
-        batch.delete(col.pacotes().doc(id));
-        batch.set(col.historico().doc(), { tipo: 'exclusao', id_pacote: id, status_anterior: null, status_novo: null, operador: operador ? operador.uid : null, operador_nome: operador ? operador.nome : null, data_hora: now(), detalhes: { alvo: 'pacote' } });
+      const refs = chunk.map(id => col.pacotes().doc(id));
+      const eventos = chunk.map(() => col.historico().doc());
+      await db.runTransaction(async transaction => {
+        const snaps = await Promise.all(refs.map(ref => transaction.get(ref)));
+        snaps.forEach(snap => { if (snap.exists) verificarReserva(snap.data()); });
+        chunk.forEach((id, indice) => {
+          transaction.delete(refs[indice]);
+          transaction.set(eventos[indice], { tipo: 'exclusao', id_pacote: id, status_anterior: null, status_novo: null, operador: operador ? operador.uid : null, operador_nome: operador ? operador.nome : null, data_hora: now(), detalhes: { alvo: 'pacote' } });
+        });
       });
-      await batch.commit();
       apagados += chunk.length;
     }
     return apagados;
@@ -125,12 +157,25 @@
 
   // Atualiza status + registra histórico (transição auditada — RN-13)
   async function setStatus(pacote, novoStatus, { operador, tipo = 'atualizacao_lote', detalhes = {}, extra = {} }) {
+    await verificarDevolucaoLegada([pacote.id], tipo === 'devolucao' ? detalhes.devolucao_id : null);
     const ref = col.pacotes().doc(normalizeId(pacote.id));
     const operadorNome = window.Auth && Auth.current() ? Auth.current().nome : null;
     const eventoRef = col.historico().doc();
     await db.runTransaction(async transaction => {
       const snap = await transaction.get(ref);
       if (!snap.exists) throw new Error('Pacote não encontrado: ' + pacote.id);
+      if (tipo === 'devolucao') {
+        const grupo = await transaction.get(col.devolucoes().doc(detalhes.devolucao_id));
+        if (!grupo.exists || grupo.data().tipo === 'ambulancia' || grupo.data().status !== 'aberta' || !(grupo.data().pacotes || []).map(normalizeId).includes(normalizeId(pacote.id))) throw new Error('Devolução ou composição alterada; atualize a conferência.');
+      }
+      verificarReserva(snap.data(), tipo === 'devolucao' ? 'devolucao' : null, detalhes.devolucao_id);
+      if (tipo === 'devolucao' && snap.data().devolucao_id && snap.data().devolucao_id !== detalhes.devolucao_id) throw new Error('Pacote associado a outra devolução.');
+      if (tipo === 'devolucao' && snap.data().devolucao_id === detalhes.devolucao_id && !snap.data().reserva_ativa && snap.data().status !== STATUS.AGUARDANDO_DEV) {
+        if (snap.data().status === novoStatus) return;
+        throw new Error('Pacote já conferido com outro resultado; atualize a conferência.');
+      }
+      if (tipo === 'devolucao' && snap.data().reserva_ativa && novoStatus !== STATUS.AGUARDANDO_DEV && snap.data().status !== STATUS.AGUARDANDO_DEV) throw new Error('Status do pacote reservado foi alterado; conferência interrompida.');
+      if (tipo === 'devolucao' && snap.data().reserva_ativa && novoStatus !== STATUS.AGUARDANDO_DEV) extra.reserva_ativa = null;
       transaction.set(ref, { status: novoStatus, ...extra, atualizado_em: now() }, { merge: true });
       transaction.set(eventoRef, {
         tipo, id_pacote: pacote.id, status_anterior: snap.data().status || null,
@@ -141,6 +186,15 @@
   }
 
   async function registrarFisico(id, extra, operador, statusInformado, comprovante = {}) {
+    try { await verificarDevolucaoLegada([id]); }
+    catch (erro) {
+      if (!comprovante.id) throw erro;
+      const salvo = await col.comprovantes().doc(comprovante.id).get();
+      if (!salvo.exists) throw erro;
+      const dados = salvo.data();
+      if (dados.id_pacote !== normalizeId(id) || dados.operador !== (operador ? operador.uid : null)) throw new Error('Identificador de comprovante já utilizado.');
+      return { cidade: dados.cidade || null, tentativa_numero: dados.tentativa_numero ?? null, precisa_devolucao: dados.precisa_devolucao === true, status: dados.status_novo || STATUS.NO_PISO };
+    }
     const ref = col.pacotes().doc(normalizeId(id));
     const eventoRef = col.historico().doc();
     const comprovanteRef = comprovante.id ? col.comprovantes().doc(comprovante.id) : col.comprovantes().doc();
@@ -149,9 +203,10 @@
       if (anterior.exists) {
         const salvo = anterior.data();
         if (salvo.id_pacote !== normalizeId(id) || salvo.operador !== (operador ? operador.uid : null)) throw new Error('Identificador de comprovante já utilizado.');
-        return { cidade: salvo.cidade || null, tentativa_numero: salvo.tentativa_numero ?? null, precisa_devolucao: salvo.precisa_devolucao === true };
+        return { cidade: salvo.cidade || null, tentativa_numero: salvo.tentativa_numero ?? null, precisa_devolucao: salvo.precisa_devolucao === true, status: salvo.status_novo || STATUS.NO_PISO };
       }
       const snap = await transaction.get(ref);
+      if (snap.exists) verificarReserva(snap.data());
       const statusExistente = snap.exists && snap.data().status;
       const statusAnterior = statusExistente || statusInformado;
       if (!statusExistente && (!statusInformado || !Object.values(STATUS).includes(statusInformado) || statusInformado === STATUS.NO_PISO)) throw new Error('Informe um status anterior válido antes de registrar.');
@@ -160,8 +215,10 @@
       const cidadeRegistrada = cidadeInformada || (snap.exists && snap.data().cidade) || null;
       if (cidadeInformada) dados.cidade = cidadeInformada;
       else delete dados.cidade;
-      const precisaDevolucao = snap.exists && Number(snap.data().tentativa_numero) >= 3;
-      if (precisaDevolucao) { dados.precisa_devolucao = true; dados.precisa_devolucao_em = now(); }
+      const tentativas = snap.exists ? U.tentativasRealizadas(snap.data()) : 1;
+      const precisaDevolucao = tentativas >= 3;
+      if (precisaDevolucao) { dados.status = STATUS.PARA_DEVOLUCAO; dados.precisa_devolucao = true; dados.precisa_devolucao_em = now(); }
+      else if (tentativas === 2) dados.status = STATUS.PARA_3TENT;
       if (!snap.exists) dados.criado_em = now();
       else delete dados.criado_em;
       transaction.set(ref, dados, { merge: true });
@@ -178,9 +235,9 @@
         operador: operador ? operador.uid : null, operador_nome: operador ? operador.nome : null,
         emitido_em: now(), motivo_real: dados.motivo_real || '', cidade: cidadeRegistrada,
         tentativa_numero: snap.exists ? (snap.data().tentativa_numero ?? null) : null,
-        precisa_devolucao: !!precisaDevolucao
+        precisa_devolucao: !!precisaDevolucao, status_novo: dados.status || null
       });
-      return { cidade: cidadeRegistrada, tentativa_numero: snap.exists ? (snap.data().tentativa_numero ?? null) : null, precisa_devolucao: !!precisaDevolucao };
+      return { cidade: cidadeRegistrada, tentativa_numero: snap.exists ? (snap.data().tentativa_numero ?? null) : null, precisa_devolucao: !!precisaDevolucao, status: dados.status || null };
     });
   }
 
@@ -191,16 +248,17 @@
     if (!motorista || !/^\d{4}-\d{2}-\d{2}$/.test(dataRota) || !['LOG SERVIÇOS', 'MELI EXTRA'].includes(transportadora)) throw new Error('Informe motorista, data da rota e transportadora válidos.');
     const rota = String(dados.rota || '').trim();
     const observacao = String(dados.observacao || '').trim();
+    await verificarDevolucaoLegada([id]);
     const ref = col.pacotes().doc(normalizeId(id));
     const eventoRef = col.historico().doc();
     return db.runTransaction(async transaction => {
       const snap = await transaction.get(ref);
       if (!snap.exists) throw new Error('Pacote não encontrado.');
       const atual = snap.data();
-      const numeroAtual = Number(atual.tentativa_numero || 1);
-      if (!Number.isInteger(numeroAtual) || numeroAtual < 1) throw new Error('Número de tentativas inválido no cadastro.');
+      verificarReserva(atual);
+      const numeroAtual = U.tentativasRealizadas(atual);
       if (numeroAtual >= 3) throw new Error('Limite de 3 tentativas atingido — enviar para devolução');
-      if (atual.status !== STATUS.NO_PISO) throw new Error('Somente pacotes No Piso podem sair para nova tentativa.');
+      if (![STATUS.NO_PISO, STATUS.PARA_3TENT].includes(atual.status)) throw new Error('Somente pacotes No Piso ou Para 3ª tentativa podem sair para nova tentativa.');
       const numero = numeroAtual + 1;
       if (dados.tentativa_numero != null && Number(dados.tentativa_numero) !== numero) throw new Error('A tentativa do pacote mudou. Bipe novamente antes de confirmar.');
       const prefixo = numero === 2 ? 'segunda_tentativa' : 'terceira_tentativa';
@@ -301,18 +359,59 @@
   // ---------- DEVOLUÇÕES ----------
   async function createDevolucao(data) {
     const id = data.id || uid('DEV-');
-    await col.devolucoes().doc(id).set({
-      id,
-      status: 'aberta',
-      criada_em: now(),
-      conferida_em: null,
-      operador_criacao: data.operador_criacao || null,
-      operador_conferencia: null,
-      pacotes: data.pacotes || [],
-      pacotes_conferidos: [],
-      pacotes_faltantes: []
-    });
+    await adicionarPacotesDevolucao(id, data.pacotes || [], data.operador_criacao, true);
     return id;
+  }
+
+  async function adicionarPacotesDevolucao(id, ids, operador, criar = false) {
+    ids = [...new Set(ids.map(normalizeId).filter(Boolean))];
+    if (!ids.length || ids.length > 124) throw new Error('Informe entre 1 e 124 pacotes por operação para respeitar o limite de escritas do Firestore.');
+    const abertas = await listDevolucoes('aberta');
+    const conflito = abertas.find(dev => dev.id !== id && (dev.pacotes || []).some(item => ids.includes(normalizeId(item))));
+    if (conflito) throw new Error('Pacote já pertence à devolução aberta ' + conflito.id + '.');
+    const ref = col.devolucoes().doc(id);
+    const refs = ids.map(item => col.pacotes().doc(item));
+    const eventos = ids.map(() => col.historico().doc());
+    const nome = window.Auth && Auth.current() ? Auth.current().nome : null;
+    await db.runTransaction(async transaction => {
+      const grupoSnap = await transaction.get(ref);
+      if (criar && grupoSnap.exists) throw new Error('Devolução já existe.');
+      if (!criar && (!grupoSnap.exists || grupoSnap.data().tipo === 'ambulancia' || grupoSnap.data().status !== 'aberta')) throw new Error('Devolução não está aberta.');
+      const grupo = grupoSnap.exists ? grupoSnap.data() : { id, status: 'aberta', criada_em: now(), conferida_em: null, operador_criacao: operador || null, operador_conferencia: null, pacotes: [], pacotes_conferidos: [], pacotes_faltantes: [] };
+      const anteriores = grupo.pacotes || [];
+      const snaps = await Promise.all(refs.map(pacote => transaction.get(pacote)));
+      snaps.forEach((snap, indice) => {
+        if (!snap.exists) throw new Error('Pacote não cadastrado: ' + ids[indice]);
+        verificarReserva(snap.data(), 'devolucao', id);
+      });
+      const pacotes = [...new Set([...anteriores, ...ids])];
+      if (new TextEncoder().encode(JSON.stringify(pacotes)).length > 700000) throw new Error('Devolução excede o tamanho seguro do documento.');
+      transaction.set(ref, { ...grupo, pacotes });
+      snaps.forEach((snap, indice) => {
+        if (anteriores.includes(ids[indice])) return;
+        transaction.set(refs[indice], { status: STATUS.AGUARDANDO_DEV, devolucao_id: id, reserva_ativa: { tipo: 'devolucao', id, status_anterior: snap.data().status || null }, atualizado_em: now() }, { merge: true });
+        transaction.set(eventos[indice], { tipo: 'devolucao', id_pacote: ids[indice], status_anterior: snap.data().status || null, status_novo: STATUS.AGUARDANDO_DEV, operador: operador || null, operador_nome: nome, data_hora: now(), detalhes: { acao: 'incluido_devolucao', devolucao_id: id } });
+      });
+    });
+  }
+
+  async function removerPacoteDevolucao(id, pacoteId, operador) {
+    pacoteId = normalizeId(pacoteId);
+    const grupoRef = col.devolucoes().doc(id), pacoteRef = col.pacotes().doc(pacoteId), eventoRef = col.historico().doc();
+    await db.runTransaction(async transaction => {
+      const grupoSnap = await transaction.get(grupoRef), pacoteSnap = await transaction.get(pacoteRef);
+      if (!grupoSnap.exists || grupoSnap.data().tipo === 'ambulancia' || grupoSnap.data().status !== 'aberta') throw new Error('Devolução não está aberta.');
+      const grupo = grupoSnap.data();
+      if (!(grupo.pacotes || []).includes(pacoteId)) return;
+      if (!pacoteSnap.exists) throw new Error('Pacote não encontrado: ' + pacoteId);
+      const pacote = pacoteSnap.data();
+      verificarReserva(pacote, 'devolucao', id);
+      if (!pacote.reserva_ativa || pacote.status !== STATUS.AGUARDANDO_DEV) throw new Error('Não é possível remover pacote legado ou com status alterado sem conhecer o status anterior.');
+      const anterior = pacote.reserva_ativa.status_anterior || null;
+      transaction.set(grupoRef, { pacotes: grupo.pacotes.filter(item => item !== pacoteId) }, { merge: true });
+      transaction.set(pacoteRef, { status: anterior, reserva_ativa: null, devolucao_id: null, atualizado_em: now() }, { merge: true });
+      transaction.set(eventoRef, { tipo: 'devolucao', id_pacote: pacoteId, status_anterior: pacote.status, status_novo: anterior, operador: operador ? operador.uid : null, operador_nome: operador ? operador.nome : null, data_hora: now(), detalhes: { acao: 'removido_devolucao', devolucao_id: id } });
+    });
   }
 
   async function getDevolucao(id) {
@@ -324,7 +423,7 @@
     let snap;
     if (status) snap = await col.devolucoes().where('status', '==', status).get();
     else snap = await col.devolucoes().get();
-    const rows = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    const rows = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => d.tipo !== 'ambulancia');
     rows.sort((a, b) => {
       const ta = a.criada_em && a.criada_em.toDate ? a.criada_em.toDate().getTime() : 0;
       const tb = b.criada_em && b.criada_em.toDate ? b.criada_em.toDate().getTime() : 0;
@@ -333,12 +432,142 @@
     return rows;
   }
 
+  async function listAmbulancias() {
+    const snap = await col.devolucoes().where('tipo', '==', 'ambulancia').get();
+    return snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+  }
+
+  async function criarAmbulancia(data, operador) {
+    const nome = String(data.nome || '').trim();
+    const motorista = String(data.motorista || '').trim();
+    const dataSaida = String(data.data_saida || '').trim();
+    const ids = (data.pacotes || []).map(normalizeId);
+    if (!nome || !motorista || !/^\d{4}-\d{2}-\d{2}$/.test(dataSaida) || !ids.length || ids.some(id => !id)) throw new Error('Informe nome, motorista, data de saída e ao menos um pacote.');
+    if (new Set(ids).size !== ids.length) throw new Error('Há pacote duplicado na Ambulância.');
+    if (ids.length > 124 || new TextEncoder().encode(JSON.stringify(data)).length > 700000) throw new Error('Ambulância excede o limite seguro de 124 pacotes por operação ou o tamanho seguro do documento.');
+    const devolucoes = await listDevolucoes('aberta');
+    const conflito = devolucoes.find(dev => (dev.pacotes || []).some(id => ids.includes(normalizeId(id))));
+    if (conflito) throw new Error('Há pacote em devolução aberta: ' + conflito.id);
+    const ref = col.devolucoes().doc(data.id || uid('AMB-'));
+    const referencias = ids.map(id => col.pacotes().doc(id));
+    const eventos = ids.map(() => col.historico().doc());
+    await db.runTransaction(async transaction => {
+      const existente = await transaction.get(ref);
+      if (existente.exists) {
+        const grupo = existente.data();
+        if (grupo.tipo !== 'ambulancia' || grupo.nome !== nome || grupo.motorista !== motorista || grupo.data_saida !== dataSaida || JSON.stringify((grupo.itens || []).map(item => item.id)) !== JSON.stringify(ids)) throw new Error('Identificador de Ambulância já utilizado.');
+        return;
+      }
+      const snaps = await Promise.all(referencias.map(pacote => transaction.get(pacote)));
+      const itens = snaps.map((snap, indice) => {
+        if (!snap.exists) throw new Error('Pacote não cadastrado: ' + ids[indice]);
+        const pacote = snap.data();
+        verificarReserva(pacote);
+        if (U.FINALIZADOS.includes(pacote.status)) throw new Error('Pacote finalizado: ' + ids[indice]);
+        U.tentativasRealizadas(pacote);
+        return { id: ids[indice], status_anterior: pacote.status || null };
+      });
+      transaction.set(ref, { tipo: 'ambulancia', nome, motorista, data_saida: dataSaida, status: 'aguardando_retirada', itens, criada_em: now(), operador_criacao: operador ? operador.uid : null, operador_criacao_nome: operador ? operador.nome : null });
+      itens.forEach((item, indice) => {
+        transaction.set(referencias[indice], { status: STATUS.AGUARDANDO_RETIRADA, reserva_ativa: { tipo: 'ambulancia', id: ref.id, status_anterior: item.status_anterior }, atualizado_em: now() }, { merge: true });
+        transaction.set(eventos[indice], { tipo: 'ambulancia', id_pacote: item.id, status_anterior: item.status_anterior, status_novo: STATUS.AGUARDANDO_RETIRADA, operador: operador ? operador.uid : null, operador_nome: operador ? operador.nome : null, data_hora: now(), detalhes: { acao: 'preparacao', ambulancia_id: ref.id, nome } });
+      });
+    });
+    return ref.id;
+  }
+
+  async function congelarAmbulancia(id, conferidos, operador, confirmouFaltantes = false) {
+    const ref = col.devolucoes().doc(id);
+    await db.runTransaction(async transaction => {
+      const snap = await transaction.get(ref);
+      if (!snap.exists || snap.data().tipo !== 'ambulancia') throw new Error('Ambulância não encontrada.');
+      const grupo = snap.data();
+      if (grupo.status === 'finalizando' || grupo.status === 'expedida') {
+        if (conferidos.length !== (grupo.pacotes_conferidos || []).length || conferidos.some(item => !grupo.pacotes_conferidos.includes(item))) throw new Error('A conferência já foi confirmada com outra composição; consulte a Ambulância.');
+        return;
+      }
+      if (grupo.status !== 'aguardando_retirada') throw new Error('Ambulância não está disponível para conferência.');
+      const ids = grupo.itens.map(item => item.id);
+      if (new Set(conferidos).size !== conferidos.length || conferidos.some(item => !ids.includes(item))) throw new Error('Conferência inválida.');
+      if (conferidos.length < ids.length && !confirmouFaltantes) throw new Error('Confirme explicitamente os pacotes faltantes antes de finalizar.');
+      transaction.set(ref, { status: 'finalizando', pacotes_conferidos: conferidos, pacotes_faltantes: ids.filter(item => !conferidos.includes(item)), processados: [], operador_conferencia: operador ? operador.uid : null, operador_conferencia_nome: operador ? operador.nome : null, conferencia_iniciada_em: now() }, { merge: true });
+    });
+  }
+
+  async function finalizarAmbulancia(id) {
+    const ref = col.devolucoes().doc(id);
+    const inicial = await ref.get();
+    if (!inicial.exists || inicial.data().tipo !== 'ambulancia') throw new Error('Ambulância não encontrada.');
+    if (inicial.data().status === 'expedida') return;
+    if (inicial.data().status !== 'finalizando') throw new Error('Confirme a conferência antes de finalizar.');
+    for (const item of inicial.data().itens) {
+      const pacoteRef = col.pacotes().doc(item.id);
+      const eventoRef = col.historico().doc();
+      await db.runTransaction(async transaction => {
+        const grupoSnap = await transaction.get(ref);
+        const grupo = grupoSnap.data();
+        if (grupo.status === 'expedida' || (grupo.processados || []).includes(item.id)) return;
+        if (grupo.status !== 'finalizando') throw new Error('Conferência não está em finalização.');
+        const pacoteSnap = await transaction.get(pacoteRef);
+        if (!pacoteSnap.exists) throw new Error('Pacote não encontrado: ' + item.id);
+        const pacote = pacoteSnap.data();
+        verificarReserva(pacote, 'ambulancia', id);
+        if (!pacote.reserva_ativa || pacote.status !== STATUS.AGUARDANDO_RETIRADA || pacote.reserva_ativa.status_anterior !== item.status_anterior) throw new Error('Reserva ou status alterados para ' + item.id + '; conferência interrompida.');
+        const conferido = grupo.pacotes_conferidos.includes(item.id);
+        const instante = now();
+        let dados, detalhes;
+        if (conferido) {
+          const realizadas = U.tentativasRealizadas({ ...pacote, status: item.status_anterior });
+          const numero = realizadas >= 3 ? null : realizadas + 1;
+          const status = numero === 2 ? STATUS.AMBULANCIA_2 : numero === 3 ? STATUS.AMBULANCIA_3 : STATUS.AMBULANCIA_MAIS;
+          dados = { status, reserva_ativa: null, motorista: grupo.motorista, data_rota: grupo.data_saida, tentativa_numero: numero || Math.max(3, Number(pacote.tentativa_numero) || 3), ultima_tentativa_em: instante, ultima_tentativa_operador: grupo.operador_conferencia, ultima_tentativa_operador_nome: grupo.operador_conferencia_nome, pacote_faltante: false, atualizado_em: instante };
+          if (numero) {
+            const prefixo = numero === 2 ? 'segunda_tentativa' : 'terceira_tentativa';
+            dados[prefixo + '_em'] = instante;
+            dados[prefixo + '_operador'] = grupo.operador_conferencia;
+            dados[prefixo + '_operador_nome'] = grupo.operador_conferencia_nome;
+          }
+          detalhes = { acao: 'expedicao', ambulancia_id: id, nome: grupo.nome, motorista: grupo.motorista, data_saida: grupo.data_saida, tentativa: numero || 'Mais de 3 tentativas' };
+        } else {
+          dados = { status: item.status_anterior, reserva_ativa: null, pacote_faltante: true, pacote_faltante_em: instante, pacote_faltante_ambulancia_id: id, atualizado_em: instante };
+          detalhes = { acao: 'faltante', ambulancia_id: id, nome: grupo.nome };
+        }
+        transaction.set(pacoteRef, dados, { merge: true });
+        transaction.set(eventoRef, { tipo: 'ambulancia', id_pacote: item.id, status_anterior: pacote.status, status_novo: dados.status, operador: grupo.operador_conferencia, operador_nome: grupo.operador_conferencia_nome, data_hora: instante, detalhes });
+        transaction.set(ref, { processados: [...(grupo.processados || []), item.id] }, { merge: true });
+      });
+    }
+    await db.runTransaction(async transaction => {
+      const snap = await transaction.get(ref);
+      const grupo = snap.data();
+      if (grupo.status === 'expedida') return;
+      if (grupo.status !== 'finalizando' || grupo.itens.some(item => !(grupo.processados || []).includes(item.id))) throw new Error('Ainda há pacotes pendentes de finalização.');
+      transaction.set(ref, { status: 'expedida', expedida_em: now() }, { merge: true });
+    });
+  }
+
   async function updateDevolucao(id, data) {
-    await col.devolucoes().doc(id).set(data, { merge: true });
+    const ref = col.devolucoes().doc(id);
+    await db.runTransaction(async transaction => {
+      const snap = await transaction.get(ref);
+      if (!snap.exists || snap.data().tipo === 'ambulancia') throw new Error('Devolução não encontrada.');
+      if (data.status === 'conferida' || data.status === 'conferida_com_faltantes') {
+        const conferidos = data.pacotes_conferidos || [], faltantes = data.pacotes_faltantes || [];
+        const esperados = [...conferidos, ...faltantes].map(normalizeId);
+        const atuais = (snap.data().pacotes || []).map(normalizeId);
+        if (snap.data().status !== 'aberta' || new Set(esperados).size !== esperados.length || atuais.length !== esperados.length || atuais.some(id => !esperados.includes(id))) throw new Error('A devolução ou sua composição mudou; atualize a conferência antes de finalizar.');
+      }
+      transaction.set(ref, data, { merge: true });
+    });
   }
 
   async function deleteDevolucao(id) {
-    await col.devolucoes().doc(id).delete();
+    const ref = col.devolucoes().doc(id);
+    await db.runTransaction(async transaction => {
+      const snap = await transaction.get(ref);
+      if (snap.exists && (snap.data().status === 'aberta' || snap.data().tipo === 'ambulancia')) throw new Error('Não é possível apagar um grupo com reservas ou uma Ambulância.');
+      transaction.delete(ref);
+    });
   }
 
   // ---------- USUÁRIOS ----------
@@ -409,7 +638,8 @@
     STATUS, col,
     getPacote, getPacotes, listPacotes, upsertPacote, importarPacote, deletePacote, deletePacotesByIds, clearCollection, setStatus, registrarFisico, registrarTentativa,
     addHistorico, operadoresRegistroFisico, historicoPacote, listHistorico, deleteHistorico, deleteHistoricoByIds,
-    createDevolucao, getDevolucao, listDevolucoes, updateDevolucao, deleteDevolucao,
+    createDevolucao, adicionarPacotesDevolucao, removerPacoteDevolucao, getDevolucao, listDevolucoes, updateDevolucao, deleteDevolucao,
+    listAmbulancias, criarAmbulancia, congelarAmbulancia, finalizarAmbulancia,
     getUsuario, listUsuarios, updateUsuario, ensureUsuario, addComprovante, listComprovantes, novoIdComprovante
   };
 })();

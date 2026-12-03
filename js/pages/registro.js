@@ -61,8 +61,9 @@
       if (!ok) return;
       pacote = { id, id_pacote: id, status: null, motivo_sistematico: '', motorista: '', _novo: true };
     }
+    if (pacote.reserva_ativa) { beep(false); $('#form-area', container).innerHTML = '<p>Pacote reservado em outro grupo. Conclua a conferência antes do registro físico.</p>'; return; }
     if (!pacote._novo) [pacote] = await U.enriquecerPacotes([pacote]);
-    if (Number(pacote.tentativa_numero) >= 3) beep(false);
+    if (U.tentativasRealizadas(pacote) >= 3) beep(false);
     showForm(container, pacote);
   }
 
@@ -74,7 +75,7 @@
       <div><b>Status atual:</b> ${pacote.status ? statusBadge(pacote.status) : '<i>novo</i>'}</div>
       <div><b>Rota:</b> ${escapeHtml(pacote.rota || '—')} &nbsp; <b>Cidade:</b> ${escapeHtml(pacote.cidade || '—')}</div>
       <div><b>Tentativas:</b> ${escapeHtml(pacote.tentativa_numero ?? 'Não informado')}</div>
-      ${Number(pacote.tentativa_numero) >= 3 ? '<div class="aviso-devolucao" role="alert">ATENÇÃO: 3 tentativas esgotadas — separar para DEVOLUÇÃO<br><span class="badge badge-devolucao">Enviar para devolução</span></div>' : ''}${U.pacoteDetalhes(pacote)}`;
+      ${U.tentativasRealizadas(pacote) >= 3 ? '<div class="aviso-devolucao" role="alert">ATENÇÃO: 3 tentativas esgotadas — separar para DEVOLUÇÃO<br><span class="badge badge-devolucao">Enviar para devolução</span></div>' : ''}${U.pacoteDetalhes(pacote)}`;
     formArea.appendChild(info);
 
     const form = el('form');
@@ -99,7 +100,7 @@
           <option value="nao">Não</option>
         </select>
       </label>
-      <button type="submit" class="btn btn-primary btn-block">Confirmar → Pacote No Piso</button>
+      <button type="submit" class="btn btn-primary btn-block">Confirmar registro físico</button>
     `;
     form.addEventListener('submit', async e => {
       e.preventDefault();
@@ -141,14 +142,14 @@
     form._concluido = true;
     if (pendente.comprovante.sessao_id !== sessaoId || form.isConnected === false) return;
 
-    sessao.push({ ...pacote, ...pendente.extra, cidade: resultado.cidade, tentativa_numero: resultado.tentativa_numero, ...(resultado.precisa_devolucao ? { precisa_devolucao: true } : {}), id: pacote.id, _registroFisico: pendente.operador ? { nome: pendente.operador.nome, uid: pendente.operador.uid } : null });
+    sessao.push({ ...pacote, ...pendente.extra, status: resultado.status, cidade: resultado.cidade, tentativa_numero: resultado.tentativa_numero, ...(resultado.precisa_devolucao ? { precisa_devolucao: true } : {}), id: pacote.id, _registroFisico: pendente.operador ? { nome: pendente.operador.nome, uid: pendente.operador.uid } : null });
     if (resultado.precisa_devolucao) {
       beep(false);
       toast('ATENÇÃO: 3 tentativas esgotadas — separar para DEVOLUÇÃO', 'error', 7000);
       $('#form-area', container).innerHTML = '<div class="aviso-devolucao" role="alert">ATENÇÃO: 3 tentativas esgotadas — separar para DEVOLUÇÃO<br><span class="badge badge-devolucao">Enviar para devolução</span></div><p class="empty">Bipe o próximo pacote.</p>';
     } else {
       beep(true);
-      toast(`Pacote ${pacote.id} → No Piso.`, 'ok');
+      toast(`Pacote ${pacote.id} → ${resultado.status}.`, 'ok');
       $('#form-area', container).innerHTML = '<p class="empty">Bipe o próximo pacote.</p>';
     }
     renderSessao(container);
@@ -164,7 +165,7 @@
       const item = el('div', { class: 'list-item' });
       item.innerHTML = `<span class="mono">${escapeHtml(s.id)}</span>
         <span class="grow muted small">${escapeHtml(s.motorista || '—')} · ${escapeHtml(s.motivo_real || '—')} · Cidade: ${escapeHtml(s.cidade || '—')}</span>
-        ${statusBadge(S.NO_PISO)} ${U.pacoteDetalhes(s)}`;
+        ${statusBadge(s.status)} ${U.pacoteDetalhes(s)}`;
       list.appendChild(item);
     });
   }

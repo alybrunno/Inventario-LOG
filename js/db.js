@@ -512,7 +512,7 @@
         if (!pacoteSnap.exists) throw new Error('Pacote não encontrado: ' + item.id);
         const pacote = pacoteSnap.data();
         verificarReserva(pacote, 'ambulancia', id);
-        if (!pacote.reserva_ativa || pacote.status !== STATUS.AGUARDANDO_RETIRADA || pacote.reserva_ativa.status_anterior !== item.status_anterior) throw new Error('Reserva ou status alterados para ' + item.id + '; conferência interrompida.');
+        if (!pacote.reserva_ativa || U.normalizarStatus(pacote.status) !== STATUS.AGUARDANDO_RETIRADA || pacote.reserva_ativa.status_anterior !== item.status_anterior) throw new Error('Reserva ou status alterados para ' + item.id + '; conferência interrompida.');
         const conferido = grupo.pacotes_conferidos.includes(item.id);
         const instante = now();
         let dados, detalhes;

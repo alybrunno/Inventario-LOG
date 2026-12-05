@@ -15,7 +15,7 @@
       if (!grupos.length) { lista.innerHTML = '<p class="empty">Nenhuma Ambulância cadastrada.</p>'; return; }
       grupos.forEach(grupo => {
         const item = el('div', { class: 'list-item' });
-        const estado = { aguardando_retirada: 'Aguardando retirada', finalizando: 'Finalização pendente', expedida: 'Expedida' }[grupo.status] || grupo.status;
+        const estado = { aguardando_retirada: U.STATUS.AGUARDANDO_RETIRADA, finalizando: 'Finalização pendente', expedida: 'Expedida' }[grupo.status] || grupo.status;
         item.innerHTML = `<div class="grow"><b>${escapeHtml(grupo.nome)}</b><div class="muted small">${escapeHtml(grupo.motorista)} · ${escapeHtml(U.fmtDate(grupo.data_saida))} · ${(grupo.itens || []).length} pacote(s) · ${escapeHtml(estado)}</div></div>`;
         const botao = el('button', { class: 'btn btn-ghost btn-sm', text: grupo.status === 'aguardando_retirada' ? 'Conferir' : grupo.status === 'finalizando' ? 'Retomar finalização' : 'Consultar' });
         botao.addEventListener('click', () => conferir(container, grupo));

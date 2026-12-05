@@ -118,7 +118,7 @@
       toast('Erro ao carregar pacotes: ' + (e.code || e.message || e), 'error');
       return;
     }
-    const alvo = pacotes.filter(p => p.status === status);
+    const alvo = pacotes.filter(p => U.normalizarStatus(p.status) === U.normalizarStatus(status));
     if (!alvo.length) { toast(`Nenhum pacote com status "${status}".`, 'warn'); return; }
     abrirSelecaoPacotes({
       titulo: `Apagar pacotes — ${status}`,
@@ -283,7 +283,7 @@
               const det = r.detalhes ? JSON.stringify(r.detalhes) : '';
               const atual = r.id_pacote ? (!atuais ? 'Consulta atual indisponível' : atuais.has(r.id_pacote) ? 'Estado atual (não é o evento): ' + U.pacoteDetalhes(atuais.get(r.id_pacote)) : 'Pacote atual não encontrado') : '';
               const acao = r.status_anterior || r.status_novo
-                ? `${r.status_anterior || '—'} → ${r.status_novo || '—'}`
+                ? `${U.normalizarStatus(r.status_anterior) || '—'} → ${U.normalizarStatus(r.status_novo) || '—'}`
                 : '—';
               return `
               <tr>

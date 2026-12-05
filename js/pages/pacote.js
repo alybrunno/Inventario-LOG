@@ -53,7 +53,7 @@
         if (Object.prototype.hasOwnProperty.call(dados, chave)) campos.push([rotulo, chave === 'data_saida' ? U.fmtDate(dados[chave]) : dados[chave]]);
       });
     }
-    if (evento.tipo === 'atualizacao_lote' && detalhes.status_aplicado != null) campos.push(['Status aplicado', detalhes.status_aplicado]);
+    if (evento.tipo === 'atualizacao_lote' && detalhes.status_aplicado != null) campos.push(['Status aplicado', U.normalizarStatus(detalhes.status_aplicado)]);
     return campos.length ? `<dl class="pacote-evento-campos">${campos.map(([rotulo, valor]) => campo(rotulo, valor)).join('')}</dl>` : '';
   }
 
@@ -72,7 +72,7 @@
 
   function cardEvento(evento) {
     if (evento.cadastro) return `<article class="pacote-evento pacote-evento-cadastro"><div class="pacote-evento-topo"><h4>Importação CSV — dados do cadastro</h4><span class="pacote-evento-origem">Dados do cadastro</span></div><div class="pacote-evento-meta"><span>${escapeHtml(dataHora(evento.data_hora))}</span><span>Operador: ${escapeHtml(texto(evento.operador_nome))}</span></div><p class="pacote-evento-aviso">Informação do cadastro; evento histórico detalhado não disponível.</p><details class="pacote-evento-tecnico"><summary>Dados técnicos</summary><dl>${campo('UID da importação', evento.operador)}</dl></details></article>`;
-    const transicao = evento.status_anterior != null || evento.status_novo != null ? `<p class="pacote-transicao"><span>${escapeHtml(texto(evento.status_anterior))}</span><span aria-hidden="true"> → </span><span>${escapeHtml(texto(evento.status_novo))}</span></p>` : '';
+    const transicao = evento.status_anterior != null || evento.status_novo != null ? `<p class="pacote-transicao"><span>${escapeHtml(texto(U.normalizarStatus(evento.status_anterior)))}</span><span aria-hidden="true"> → </span><span>${escapeHtml(texto(U.normalizarStatus(evento.status_novo)))}</span></p>` : '';
     return `<article class="pacote-evento"><div class="pacote-evento-topo"><h4>${escapeHtml(nomeEvento(evento))}</h4></div><div class="pacote-evento-meta"><span>${escapeHtml(dataHora(evento.data_hora))}</span><span>Operador: ${escapeHtml(texto(evento.operador_nome))}</span></div>${transicao}${detalhesEvento(evento)}<details class="pacote-evento-tecnico"><summary>Dados técnicos do evento</summary><pre>${escapeHtml(JSON.stringify(evento, null, 2))}</pre></details></article>`;
   }
 

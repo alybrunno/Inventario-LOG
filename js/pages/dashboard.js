@@ -18,7 +18,7 @@
     // contagem por status
     const counts = {};
     STATUS_ORDER.forEach(s => counts[s] = 0);
-    pacotes.forEach(p => { counts[p.status] = (counts[p.status] || 0) + 1; });
+    pacotes.forEach(p => { const status = U.normalizarStatus(p.status); counts[status] = (counts[status] || 0) + 1; });
 
     // atrasos (RN-14): só pacotes não finalizados, a partir de data_rota
     const faixas = { d1: 0, d3: 0, d5: 0, d15: 0 };
@@ -46,7 +46,7 @@
     // Total = apenas pacotes PENDENTES que precisam de atenção:
     // Em Rota + Pacote Com Driver + Pacote No Piso + Motorista 2ª e 3ª Tentativa.
     // Não inclui status de devolução nem finalizados.
-    const pendentes = pacotes.filter(p => PENDENTES_TOTAL.includes(p.status));
+    const pendentes = pacotes.filter(p => PENDENTES_TOTAL.includes(U.normalizarStatus(p.status)));
     const total = pendentes.length;
     const totalAtivos = ativos.length;
     const finalizados = counts[U.STATUS.ENTREGUE] + counts[U.STATUS.RESOLVIDO];
@@ -122,7 +122,7 @@
 
     switch (filter) {
       case 'total':
-        list = allPacotes.filter(p => PENDENTES_TOTAL.includes(p.status));
+        list = allPacotes.filter(p => PENDENTES_TOTAL.includes(U.normalizarStatus(p.status)));
         title = 'Total de pacotes';
         break;
       case 'ativos':
@@ -142,7 +142,7 @@
         title = 'Pacotes faltantes';
         break;
       case 'status':
-        list = allPacotes.filter(p => p.status === valor);
+        list = allPacotes.filter(p => U.normalizarStatus(p.status) === U.normalizarStatus(valor));
         title = valor;
         break;
       case 'motorista':

@@ -9,7 +9,7 @@
     NO_PISO: 'Pacote No Piso',
     MOTORISTA_2TENT: 'Pacote Com Motorista 2ª Tentativa',
     MOTORISTA_3TENT: 'Pacote Com Motorista 3ª Tentativa',
-    AGUARDANDO_RETIRADA: 'Aguardando retirada',
+    AGUARDANDO_RETIRADA: 'Ambulância aguardando retirada',
     PARA_3TENT: 'Para 3ª tentativa',
     PARA_DEVOLUCAO: 'Para devolução',
     AMBULANCIA_2: 'Ambulância - Com driver 2ª Tentativa',
@@ -59,7 +59,12 @@
     return Math.max(Number.isInteger(numero) && numero >= 1 ? numero : 1, terceira ? 3 : segunda ? 2 : 1);
   }
 
+  function normalizarStatus(status) {
+    return status === 'Aguardando retirada' ? STATUS.AGUARDANDO_RETIRADA : status;
+  }
+
   function statusBadge(status) {
+    status = normalizarStatus(status);
     const cls = STATUS_CLASS[status] || 'st-resolvido';
     return `<span class="badge ${cls}">${escapeHtml(status || '—')}</span>`;
   }
@@ -234,7 +239,7 @@
     };
     const fisico = p._registroFisico;
     return [
-      ['ID pacote', texto(p.id || p.id_pacote)], ['Status atual', texto(p.status)], ['Rota', texto(p.rota)],
+      ['ID pacote', texto(p.id || p.id_pacote)], ['Status atual', texto(normalizarStatus(p.status))], ['Rota', texto(p.rota)],
       ['Motorista', texto(p.motorista)], ['Transportadora', texto(p.transportadora)], ['Cidade', texto(p.cidade)],
       ['Status CSV', texto(p.status_csv)], ['Motivo sistemático', texto(p.motivo_sistematico)],
       ['Motivo real', texto(p.motivo_real)], ['Tentativa de reversão', booleano(p.tentativa_reversao)],
@@ -331,7 +336,7 @@
   function debounce(fn, ms = 300) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 
   window.U = {
-    STATUS, STATUS_ORDER, FINALIZADOS, STATUS_CLASS, statusBadge, tentativasRealizadas,
+    STATUS, STATUS_ORDER, FINALIZADOS, STATUS_CLASS, normalizarStatus, statusBadge, tentativasRealizadas,
     el, $, $$, escapeHtml, MOTIVOS, motivoOptions, toast, modal, confirmDialog,
     extractCity, todayISO, parseDateFlexible, daysBetween, fmtDate, fmtDateTime,
     parseCSV, pacoteCampos, pacoteLink, pacoteDetalhes, enriquecerPacotes, beep, uid, normalizeId, debounce

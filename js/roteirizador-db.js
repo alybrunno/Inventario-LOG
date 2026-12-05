@@ -25,8 +25,15 @@
     return RoteirizadorCore.serializar(dados);
   }
 
+  function estadoPlanejamento(dados) {
+    if (dados.rotas.some(rota => rota.estado === 'aprovando')) return 'aprovando';
+    if (dados.rotas.length && dados.rotas.every(rota => rota.estado === 'aprovado')) return 'aprovado';
+    if (dados.rotas.some(rota => rota.estado === 'aprovado')) return 'parcial';
+    return 'rascunho';
+  }
+
   function resumo(dados, revisao) {
-    return { revisao, criado_por: dados.criado_por || '', criado_por_nome: dados.criado_por_nome || '', total_pacotes: dados.pacotes.length, total_rotas: dados.rotas.length, atualizada_em: agora() };
+    return { revisao, criado_por: dados.criado_por || '', criado_por_nome: dados.criado_por_nome || '', total_pacotes: dados.pacotes.length, total_rotas: dados.rotas.length, estado: estadoPlanejamento(dados), atualizada_em: agora() };
   }
 
   function ler(snapshot) {
@@ -79,7 +86,7 @@
     return { itens: resultado.docs.map(doc => ({ id: doc.id, ...doc.data() })), ultimo: resultado.docs[resultado.docs.length - 1] || null, mais: resultado.docs.length === 20 };
   }
 
-  async function congelar(id, revisao, rotaId, formulario) {
+  async function congelar(id, revisao, rotaId, formulario, aceitarSobra = false) {
     const nome = String(formulario.nome || '').trim();
     const motorista = String(formulario.motorista || '').trim();
     const data_saida = String(formulario.data_saida || '').trim();
@@ -89,6 +96,10 @@
       if (!rota || rota.estado !== 'rascunho') throw new Error('A rota não está disponível para aprovação.');
       const ids = dados.pacotes.filter(pacote => pacote.rota === rotaId).map(pacote => pacote.id).sort();
       if (!ids.length || ids.length > 124) throw new Error('A rota deve conter entre 1 e 124 pacotes.');
+      if (RoteirizadorCore.sobraPendente(rota, dados.pacotes)) {
+        if (!aceitarSobra) throw new Error('Confirme explicitamente a aprovação da rota acima da meta ou decida o destino do excedente.');
+        rota.sobra = { excedente: RoteirizadorCore.excedenteRota(rota, dados.pacotes), decisao: 'manter' };
+      }
       rota.estado = 'aprovando';
       rota.intencao = { id: U.uid('AMB-'), nome, motorista, data_saida, pacotes: ids, revisao };
       return dados;
@@ -159,5 +170,16 @@
     });
   }
 
-  window.RoteirizadorDB = { criar, alterar, observar, listar, congelar, cancelar, aprovar };
+  async function apagar(id) {
+    if (!(window.Auth && Auth.isSupervisor && Auth.isSupervisor())) throw new Error('Apenas o Supervisor pode apagar planejamentos.');
+    const ref = colecao().doc(id);
+    await db.runTransaction(async transacao => {
+      const atual = ler(await transacao.get(ref));
+      if (atual.dados.rotas.some(rota => rota.estado === 'aprovando')) throw new Error('Há aprovação pendente. Retome ou cancele a aprovação antes de apagar o planejamento.');
+      transacao.delete(ref);
+      transacao.delete(resumos().doc(id));
+    });
+  }
+
+  window.RoteirizadorDB = { criar, alterar, observar, listar, congelar, cancelar, aprovar, apagar };
 })();

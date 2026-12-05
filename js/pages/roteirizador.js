@@ -1,5 +1,5 @@
 (function () {
-  const { $, el, escapeHtml, toast } = U;
+  const { $, el, escapeHtml, toast, confirmDialog, fmtDateTime } = U;
   let encerrar = null;
 
   async function render(container) {
@@ -17,11 +17,31 @@
         if (geracao !== geracaoLista) return;
         if (reiniciar) lista.innerHTML = '';
         pagina.itens.forEach(item => {
-          const linha = el('div', { class: 'list-item' });
-          linha.innerHTML = `<span class="grow">${escapeHtml(item.criado_por_nome || 'Operador não informado')} · ${item.total_pacotes} pacote(s) · ${item.total_rotas} rota(s)</span>`;
+          const linha = el('div', { class: 'list-item roteiro-planejamento-item' });
+          linha.innerHTML = `<span class="grow roteiro-planejamento-resumo"><strong>${escapeHtml(item.estado || 'rascunho')}</strong> · ${escapeHtml(fmtDateTime(item.atualizada_em))}<br>${escapeHtml(item.criado_por_nome || 'Operador não informado')} · ${item.total_pacotes} pacote(s) · ${item.total_rotas} rota(s)</span>`;
           const botao = el('button', { class: 'btn btn-ghost', text: 'Abrir' });
           botao.addEventListener('click', () => abrir(container, item.id));
-          linha.appendChild(botao); lista.appendChild(linha);
+          linha.appendChild(botao);
+          if (Auth.canDelete()) {
+            const apagar = el('button', { class: 'btn btn-danger btn-sm', text: 'Apagar' });
+            apagar.addEventListener('click', async () => {
+              if (!Auth.requireDelete()) return;
+              if (!await confirmDialog('Apagar este planejamento e seu resumo? Ambulâncias já criadas, pacotes e status NÃO serão alterados.', { title: 'Apagar planejamento', danger: true })) return;
+              apagar.disabled = true;
+              try {
+                await RoteirizadorDB.apagar(item.id);
+                const aberto = $('#roteiro-aberto', container);
+                if (aberto.dataset.planejamentoId === item.id) {
+                  if (encerrar) encerrar();
+                  aberto.innerHTML = ''; delete aberto.dataset.planejamentoId;
+                }
+                toast('Planejamento apagado. Ambulâncias e pacotes foram preservados.', 'ok');
+                await listar(true);
+              } catch (erro) { toast(mensagem(erro), 'error', 8000); apagar.disabled = false; }
+            });
+            linha.appendChild(apagar);
+          }
+          lista.appendChild(linha);
         });
         if (reiniciar && !pagina.itens.length) lista.textContent = 'Nenhum planejamento compartilhado.';
         ultimo = pagina.ultimo; mais.hidden = !pagina.mais;
@@ -46,8 +66,12 @@
         leitura.invalidos.push(...cadastro.invalidos);
         pendencias.innerHTML = leitura.invalidos.length ? `<h4>Linhas não incluídas</h4><ul>${leitura.invalidos.map(item => `<li>${escapeHtml(item.id || 'ID ausente')}${item.linha ? ` (linha ${item.linha})` : ''}: ${escapeHtml(item.erros.join(', '))}</li>`).join('')}</ul>` : '<p>Nenhuma pendência.</p>';
         if (!elegiveis.length) throw new Error('Nenhum pacote válido e cadastrado para gerar rotas.');
-        const resultado = RoteirizadorCore.agrupar(elegiveis, $('#roteiro-meta', container).value);
-        const rotas = resultado.rotas.map(rota => ({ id: U.uid('ROT-'), cidade: rota.cidade, estado: 'rascunho' }));
+        const meta = Number($('#roteiro-meta', container).value);
+        const resultado = RoteirizadorCore.agrupar(elegiveis, meta);
+        const rotas = resultado.rotas.map(rota => {
+          const excedente = Math.max(0, rota.pacotes.length - meta);
+          return { id: U.uid('ROT-'), cidade: rota.cidade, meta, estado: 'rascunho', ...(excedente ? { sobra: { excedente, decisao: null } } : {}) };
+        });
         resultado.rotas.forEach((rota, indice) => rota.pacotes.forEach(id => { elegiveis.find(pacote => pacote.id === id).rota = rotas[indice].id; }));
         const operador = Auth.current();
         const dados = { criado_por: operador ? operador.uid : '', criado_por_nome: operador ? operador.nome : '', pacotes: elegiveis, rotas, avisos: resultado.avisos, pendencias: leitura.invalidos };
@@ -67,6 +91,7 @@
   function abrir(container, id) {
     if (encerrar) encerrar();
     const area = $('#roteiro-aberto', container);
+    area.dataset.planejamentoId = id;
     let atual = null, sujo = false, remoto = null, mapa = null, camada = null;
     area.innerHTML = '<div class="card"><h3>Planejamento</h3><p id="roteiro-estado" aria-live="polite">Carregando...</p><button id="roteiro-atualizar" class="btn btn-ghost" hidden>Descartar formulário e atualizar</button><div id="roteiro-conteudo"></div></div>';
     const estado = $('#roteiro-estado', area), conteudo = $('#roteiro-conteudo', area), atualizar = $('#roteiro-atualizar', area);
@@ -87,6 +112,17 @@
       const estados = controles.map(controle => controle.disabled);
       controles.forEach(controle => { controle.disabled = true; });
       return () => controles.forEach((controle, indice) => { controle.disabled = estados[indice]; });
+    }
+    async function decidirSobra(rotaId, acao) {
+      if (sujo) { estado.textContent = 'Conclua ou descarte o formulário antes de decidir a sobra.'; return; }
+      sujo = true;
+      const restaurarControles = bloquearControles();
+      estado.textContent = 'Salvando decisão da sobra...';
+      try {
+        const salvo = await RoteirizadorDB.alterar(id, atual.revisao, copia => RoteirizadorCore.resolverSobra(copia, rotaId, acao, acao === 'nova_rota' ? U.uid('ROT-') : null));
+        aplicarSalvo(salvo); estado.textContent = 'Decisão da sobra salva e compartilhada.';
+      } catch (erro) { sujo = false; estado.textContent = mensagem(erro); if (remoto) atualizar.hidden = false; }
+      finally { restaurarControles(); }
     }
     function desenhar() {
       if (!atual) return;
@@ -119,13 +155,38 @@
         finally { botao.disabled = false; atualizar.disabled = false; }
       });
       conteudo.insertBefore(adicionar, rotasArea);
+      function cartaoSobra(rota, itens) {
+        const excedente = RoteirizadorCore.excedenteRota(rota, dados.pacotes);
+        const historico = rota.sobra;
+        if (!excedente && !historico) return null;
+        const pendente = RoteirizadorCore.sobraPendente(rota, dados.pacotes);
+        const cartao = el('div', { class: 'roteiro-sobra' + (pendente ? ' roteiro-sobra-pendente' : '') });
+        let texto;
+        if (pendente) texto = `${rota.cidade}: esta rota tem ${itens.length} pacote(s), ${excedente} acima da meta de ${rota.meta}. O que fazer com o excedente?`;
+        else if (historico.decisao === 'manter') texto = `${rota.cidade}: sobra mantida na rota; ${historico.excedente} pacote(s) acima da meta de ${rota.meta}.`;
+        else if (historico.decisao === 'nao_alocados') texto = `${rota.cidade}: ${historico.excedente} pacote(s) excedente(s) movidos para Não alocados.`;
+        else if (historico.decisao === 'nova_rota') texto = `${rota.cidade}: ${historico.excedente} pacote(s) excedente(s) movidos para uma nova rota.`;
+        else texto = `${rota.cidade}: havia ${historico.excedente} pacote(s) acima da meta; a composição foi alterada.`;
+        cartao.innerHTML = `<strong>${pendente ? 'Decisão necessária: rota acima da meta' : 'Decisão sobre a sobra'}</strong><p>${escapeHtml(texto)}</p>`;
+        if (pendente && rota.estado === 'rascunho') {
+          const acoes = el('div', { class: 'roteiro-sobra-acoes' });
+          [['manter', 'Manter na rota'], ['nao_alocados', 'Mover excedente para Não alocados'], ['nova_rota', 'Criar nova rota com o excedente']].forEach(([acao, titulo]) => {
+            const botao = el('button', { class: 'btn ' + (acao === 'manter' ? 'btn-primary' : 'btn-ghost'), type: 'button', text: titulo, 'data-sobra-acao': acao });
+            botao.addEventListener('click', () => decidirSobra(rota.id, acao));
+            acoes.appendChild(botao);
+          });
+          cartao.appendChild(acoes);
+        }
+        return cartao;
+      }
       function pacoteLinha(pacote, destino) {
-        const linha = el('div', { class: 'list-item' });
-        linha.innerHTML = `<span class="grow">${escapeHtml(pacote.id)} · ${escapeHtml(pacote.cidade)} · ${escapeHtml(pacote.rua)} ${escapeHtml(pacote.numero)}</span>`;
-        const select = el('select', { 'aria-label': 'Mover pacote ' + pacote.id });
+        const linha = el('div', { class: 'list-item roteiro-pacote' });
+        linha.innerHTML = `<span class="grow roteiro-pacote-texto">${escapeHtml(pacote.id)} · ${escapeHtml(pacote.cidade)} · ${escapeHtml(pacote.rua)} ${escapeHtml(pacote.numero)}</span>`;
+        const rotaAtual = pacote.rota && dados.rotas.find(rota => rota.id === pacote.rota);
+        if (rotaAtual && rotaAtual.estado !== 'rascunho') { destino.appendChild(linha); return; }
+        const select = el('select', { class: 'roteiro-pacote-select', 'aria-label': 'Mover pacote ' + pacote.id });
         select.innerHTML = `<option value="">Não alocado</option>${dados.rotas.filter(rota => rota.estado === 'rascunho' && RoteirizadorCore.cidadeChave(rota.cidade) === RoteirizadorCore.cidadeChave(pacote.cidade)).map(rota => `<option value="${escapeHtml(rota.id)}">${escapeHtml(rota.cidade)} — ${escapeHtml(rota.id)}</option>`).join('')}`;
         select.value = pacote.rota || '';
-        select.disabled = !!(pacote.rota && dados.rotas.find(rota => rota.id === pacote.rota).estado !== 'rascunho');
         select.addEventListener('change', async () => {
           const anterior = pacote.rota, destinoRota = select.value || null;
           if (sujo) { select.value = anterior || ''; estado.textContent = 'Conclua ou descarte o formulário antes de mover pacotes.'; return; }
@@ -157,6 +218,8 @@
         bloco.innerHTML = `<h4>${escapeHtml(rota.cidade)} · ${escapeHtml(rota.estado)}</h4><div class="roteiro-pacotes"></div>`;
         $('.roteiro-pacotes', bloco).dataset.rotaId = rota.id;
         const itens = dados.pacotes.filter(pacote => pacote.rota === rota.id);
+        const avisoSobra = cartaoSobra(rota, itens);
+        if (avisoSobra) bloco.insertBefore(avisoSobra, $('.roteiro-pacotes', bloco));
         itens.forEach(pacote => pacoteLinha(pacote, $('.roteiro-pacotes', bloco)));
         if (rota.estado === 'rascunho') {
           const form = el('form');
@@ -164,9 +227,15 @@
           form.addEventListener('input', () => marcarSujo(form));
           form.addEventListener('submit', async evento => {
             evento.preventDefault();
+            const excedente = RoteirizadorCore.excedenteRota(rota, dados.pacotes);
+            let aceitarSobra = false;
+            if (RoteirizadorCore.sobraPendente(rota, dados.pacotes)) {
+              aceitarSobra = await confirmDialog(`${rota.cidade}: aprovar esta rota com ${itens.length} pacotes, ${excedente} acima da meta de ${rota.meta}? Para decidir outro destino, cancele e use o card de sobra.`, { title: 'Confirmar rota acima da meta' });
+              if (!aceitarSobra) return;
+            }
             const botao = $('button', form); botao.disabled = true; atualizar.disabled = true;
             try {
-              const salvo = await RoteirizadorDB.congelar(id, atual.revisao, rota.id, { nome: form.elements.nome.value, motorista: form.elements.motorista.value, data_saida: form.elements.data.value });
+              const salvo = await RoteirizadorDB.congelar(id, atual.revisao, rota.id, { nome: form.elements.nome.value, motorista: form.elements.motorista.value, data_saida: form.elements.data.value }, aceitarSobra);
               const intencaoId = salvo.dados.rotas.find(item => item.id === rota.id).intencao.id;
               aplicarSalvo(salvo);
               await RoteirizadorDB.aprovar(id, rota.id, intencaoId); estado.textContent = 'Ambulância criada.';

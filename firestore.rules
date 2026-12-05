@@ -50,7 +50,8 @@ service cloud.firestore {
       allow delete: if isSupervisor();
     }
 
-    // roteirizacoes: planejamento completo serializado; sem exclusão pelo app
+    // roteirizacoes: planejamento completo serializado; supervisor pode apagar
+    // rascunhos/aprovados, mas o app bloqueia aprovações ainda pendentes.
     match /roteirizacoes/{id} {
       allow read: if isSignedIn();
       allow create: if isSignedIn()
@@ -65,14 +66,14 @@ service cloud.firestore {
         && request.resource.data.revisao == resource.data.revisao + 1
         && request.resource.data.payload is string
         && request.resource.data.payload.size() <= 700000;
-      allow delete: if false;
+      allow delete: if isSupervisor();
     }
 
     // roteirizacoes_resumos: listagem sem endereços/coordenadas
     match /roteirizacoes_resumos/{id} {
       allow read: if isSignedIn();
       allow create: if isSignedIn()
-        && request.resource.data.keys().hasOnly(['revisao', 'criado_por', 'criado_por_nome', 'total_pacotes', 'total_rotas', 'atualizada_em'])
+        && request.resource.data.keys().hasOnly(['revisao', 'criado_por', 'criado_por_nome', 'total_pacotes', 'total_rotas', 'estado', 'atualizada_em'])
         && request.resource.data.revisao is int
         && request.resource.data.revisao == 1
         && request.resource.data.criado_por is string
@@ -83,9 +84,10 @@ service cloud.firestore {
         && request.resource.data.total_rotas is int
         && request.resource.data.total_rotas >= 0
         && request.resource.data.total_rotas <= 1000
+        && request.resource.data.estado is string
         && request.resource.data.atualizada_em is timestamp;
       allow update: if isSignedIn()
-        && request.resource.data.keys().hasOnly(['revisao', 'criado_por', 'criado_por_nome', 'total_pacotes', 'total_rotas', 'atualizada_em'])
+        && request.resource.data.keys().hasOnly(['revisao', 'criado_por', 'criado_por_nome', 'total_pacotes', 'total_rotas', 'estado', 'atualizada_em'])
         && request.resource.data.revisao is int
         && request.resource.data.revisao == resource.data.revisao + 1
         && request.resource.data.criado_por is string
@@ -96,8 +98,9 @@ service cloud.firestore {
         && request.resource.data.total_rotas is int
         && request.resource.data.total_rotas >= 0
         && request.resource.data.total_rotas <= 1000
+        && request.resource.data.estado is string
         && request.resource.data.atualizada_em is timestamp;
-      allow delete: if false;
+      allow delete: if isSupervisor();
     }
   }
 }

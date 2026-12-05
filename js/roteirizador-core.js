@@ -62,6 +62,53 @@
     return { latitude: pacotes.reduce((total, pacote) => total + Number(pacote.latitude), 0) / pacotes.length, longitude: pacotes.reduce((total, pacote) => total + Number(pacote.longitude), 0) / pacotes.length };
   }
 
+  function excedenteRota(rota, pacotes) {
+    const meta = Number(rota.meta);
+    if (!Number.isInteger(meta) || meta < 1) return 0;
+    return Math.max(0, pacotes.filter(pacote => pacote.rota === rota.id).length - meta);
+  }
+
+  function sobraPendente(rota, pacotes) {
+    const excedente = excedenteRota(rota, pacotes);
+    return excedente > 0 && !(rota.sobra && rota.sobra.decisao === 'manter' && rota.sobra.excedente === excedente);
+  }
+
+  function excedentesMaisDistantes(rota, pacotes) {
+    const itens = pacotes.filter(pacote => pacote.rota === rota.id);
+    const excedente = excedenteRota(rota, pacotes);
+    if (!excedente) return [];
+    const referencia = centro(itens);
+    return itens.slice().sort((primeiro, segundo) => {
+      const diferenca = distancia(segundo, referencia) - distancia(primeiro, referencia);
+      return diferenca || (primeiro.id < segundo.id ? -1 : primeiro.id > segundo.id ? 1 : 0);
+    }).slice(0, excedente).map(pacote => pacote.id);
+  }
+
+  function resolverSobra(dados, rotaId, acao, novoId) {
+    const rota = dados.rotas.find(item => item.id === rotaId);
+    if (!rota || rota.estado !== 'rascunho') throw new Error('A rota não está disponível para decidir a sobra.');
+    const excedente = excedenteRota(rota, dados.pacotes);
+    if (!excedente) throw new Error('Esta rota não possui excedente.');
+    if (!sobraPendente(rota, dados.pacotes)) throw new Error('A sobra desta rota já foi decidida.');
+    if (!['manter', 'nao_alocados', 'nova_rota'].includes(acao)) throw new Error('Decisão de sobra inválida.');
+    if (acao === 'manter') {
+      rota.sobra = { excedente, decisao: 'manter' };
+      return dados;
+    }
+    const ids = excedentesMaisDistantes(rota, dados.pacotes);
+    let destino = null;
+    if (acao === 'nova_rota') {
+      if (!novoId || dados.rotas.some(item => item.id === novoId)) throw new Error('Identificador da nova rota inválido.');
+      destino = novoId;
+      const nova = { id: novoId, cidade: rota.cidade, meta: rota.meta, estado: 'rascunho' };
+      if (excedente > Number(rota.meta)) nova.sobra = { excedente: excedente - Number(rota.meta), decisao: null };
+      dados.rotas.push(nova);
+    }
+    dados.pacotes.forEach(pacote => { if (ids.includes(pacote.id)) pacote.rota = destino; });
+    rota.sobra = { excedente, decisao: acao, destino };
+    return dados;
+  }
+
   function agrupar(pacotes, meta) {
     meta = Number(meta);
     if (!Number.isInteger(meta) || meta < 1) throw new Error('Informe uma meta inteira maior que zero.');
@@ -113,5 +160,5 @@
     return texto;
   }
 
-  window.RoteirizadorCore = { LIMITE_PACOTES, LIMITE_BYTES, CAPACIDADE, cidadeChave, distancia, validarCSV, verificarCadastro, agrupar, serializar };
+  window.RoteirizadorCore = { LIMITE_PACOTES, LIMITE_BYTES, CAPACIDADE, cidadeChave, distancia, validarCSV, verificarCadastro, excedenteRota, sobraPendente, excedentesMaisDistantes, resolverSobra, agrupar, serializar };
 })();

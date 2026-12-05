@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#1d3557" />
   <title>Inventário LOG</title>
   <link rel="stylesheet" href="css/styles.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 </head>
 <body>
   <!-- App shell -->
@@ -59,6 +60,7 @@
         <a class="nav-link" data-route="registro">📷 Registro Físico</a>
         <a class="nav-link" data-route="segunda-tentativa">Tentativas</a>
         <a class="nav-link" data-route="ambulancia">Ambulância</a>
+        <a class="nav-link" data-route="roteirizador">Roteirizador</a>
         <a class="nav-link" data-route="devolucoes">🔄 Devoluções</a>
         <a class="nav-link" data-route="lote">📝 Atualização Lote</a>
         <a class="nav-link" data-route="historicos">📚 Históricos</a>
@@ -88,6 +90,7 @@
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
   <!-- App modules -->
   <script src="js/firebase-config.js"></script>
@@ -97,6 +100,9 @@
   <script src="js/scanner.js"></script>
   <script src="js/receipts.js"></script>
   <script src="js/router.js"></script>
+  <script src="js/roteirizador-core.js"></script>
+  <script src="js/roteirizador-db.js"></script>
+  <script src="js/pages/roteirizador.js"></script>
   <script src="js/pages/dashboard.js"></script>
   <script src="js/pages/pacote.js"></script>
   <script src="js/pages/importar.js"></script>

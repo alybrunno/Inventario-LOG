@@ -15,6 +15,14 @@
   };
   const now = () => firebase.firestore.FieldValue.serverTimestamp();
 
+  function ambulanciaExclusaoRestrita(dados) {
+    return dados && dados.tipo === 'ambulancia' && dados.exclusao_restrita === true;
+  }
+
+  function verificarExclusaoAmbulancia(dados) {
+    if (ambulanciaExclusaoRestrita(dados) && !(window.Auth && Auth.isSupervisor && Auth.isSupervisor())) throw new Error('Apenas o Supervisor pode apagar esta Ambulância.');
+  }
+
   function verificarReserva(pacote, tipo, id) {
     const reserva = pacote && pacote.reserva_ativa;
     if (reserva && (!tipo || reserva.tipo !== tipo || reserva.id !== id)) throw new Error('Pacote reservado em ' + (reserva.tipo === 'ambulancia' ? 'outra Ambulância' : 'uma devolução aberta') + '.');
@@ -137,22 +145,33 @@
     return apagados;
   }
 
-  // Apaga todos os documentos de uma coleção (em lotes).
-  async function clearCollection(name) {
+  // Apaga documentos em lotes; Ambulâncias marcadas são mantidas para não-supervisores.
+  async function clearCollection(name, detalhado = false) {
     const ref = col[name] ? col[name]() : db.collection(name);
-    let apagados = 0;
-    // Busca em páginas para não carregar tudo de uma vez.
-    // eslint-disable-next-line no-constant-condition
+    let apagados = 0, mantidos = 0, ultimo = null;
     while (true) {
-      const snap = await ref.limit(450).get();
+      let consulta = ref.orderBy(firebase.firestore.FieldPath.documentId());
+      if (ultimo) consulta = consulta.startAfter(ultimo);
+      const snap = await consulta.limit(450).get();
       if (snap.empty) break;
-      const batch = db.batch();
-      snap.docs.forEach(d => batch.delete(d.ref));
-      await batch.commit();
-      apagados += snap.size;
+      const excluiveis = snap.docs.filter(d => {
+        const dados = d.data();
+        if (name === 'devolucoes' && ambulanciaExclusaoRestrita(dados) && !(window.Auth && Auth.isSupervisor && Auth.isSupervisor())) {
+          mantidos++;
+          return false;
+        }
+        return true;
+      });
+      if (excluiveis.length) {
+        const batch = db.batch();
+        excluiveis.forEach(d => batch.delete(d.ref));
+        await batch.commit();
+        apagados += excluiveis.length;
+      }
+      ultimo = snap.docs[snap.docs.length - 1];
       if (snap.size < 450) break;
     }
-    return apagados;
+    return detalhado ? { apagados, mantidos } : apagados;
   }
 
   // Atualiza status + registra histórico (transição auditada — RN-13)
@@ -467,7 +486,7 @@
         U.tentativasRealizadas(pacote);
         return { id: ids[indice], status_anterior: pacote.status || null };
       });
-      transaction.set(ref, { tipo: 'ambulancia', nome, motorista, data_saida: dataSaida, status: 'aguardando_retirada', itens, criada_em: now(), operador_criacao: operador ? operador.uid : null, operador_criacao_nome: operador ? operador.nome : null });
+      transaction.set(ref, { tipo: 'ambulancia', exclusao_restrita: true, nome, motorista, data_saida: dataSaida, status: 'aguardando_retirada', itens, criada_em: now(), operador_criacao: operador ? operador.uid : null, operador_criacao_nome: operador ? operador.nome : null });
       itens.forEach((item, indice) => {
         transaction.set(referencias[indice], { status: STATUS.AGUARDANDO_RETIRADA, reserva_ativa: { tipo: 'ambulancia', id: ref.id, status_anterior: item.status_anterior }, atualizado_em: now() }, { merge: true });
         transaction.set(eventos[indice], { tipo: 'ambulancia', id_pacote: item.id, status_anterior: item.status_anterior, status_novo: STATUS.AGUARDANDO_RETIRADA, operador: operador ? operador.uid : null, operador_nome: operador ? operador.nome : null, data_hora: now(), detalhes: { acao: 'preparacao', ambulancia_id: ref.id, nome } });
@@ -565,7 +584,12 @@
     const ref = col.devolucoes().doc(id);
     await db.runTransaction(async transaction => {
       const snap = await transaction.get(ref);
-      if (snap.exists && (snap.data().status === 'aberta' || snap.data().tipo === 'ambulancia')) throw new Error('Não é possível apagar um grupo com reservas ou uma Ambulância.');
+      if (snap.exists) {
+        const dados = snap.data();
+        verificarExclusaoAmbulancia(dados);
+        const emUso = dados.status === 'aberta' || dados.status === 'aguardando_retirada' || dados.status === 'finalizando';
+        if (emUso || dados.tipo === 'ambulancia' && !ambulanciaExclusaoRestrita(dados)) throw new Error('Não é possível apagar um grupo com reservas ou uma Ambulância.');
+      }
       transaction.delete(ref);
     });
   }

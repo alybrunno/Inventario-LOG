@@ -20,6 +20,20 @@
         const botao = el('button', { class: 'btn btn-ghost btn-sm', text: grupo.status === 'aguardando_retirada' ? 'Conferir' : grupo.status === 'finalizando' ? 'Retomar finalização' : 'Consultar' });
         botao.addEventListener('click', () => conferir(container, grupo));
         item.appendChild(botao);
+        if (grupo.exclusao_restrita === true && Auth.canDelete()) {
+          const apagar = el('button', { class: 'btn btn-danger btn-sm', text: 'Apagar' });
+          apagar.addEventListener('click', async () => {
+            if (!Auth.requireDelete()) return;
+            if (!await confirmDialog('Apagar esta Ambulância? Status e reservas dos pacotes NÃO serão revertidos automaticamente.', { title: 'Apagar Ambulância', danger: true })) return;
+            try {
+              await DB.deleteDevolucao(grupo.id);
+              await DB.addHistorico({ tipo: 'exclusao', operador: Auth.current().uid, detalhes: { alvo: 'ambulancia', id: grupo.id } });
+              toast('Ambulância apagada.', 'ok');
+              await listar(container);
+            } catch (e) { toast('Não foi possível apagar: ' + (e.message || e), 'error'); }
+          });
+          item.appendChild(apagar);
+        }
         lista.appendChild(item);
       });
     } catch (e) { lista.innerHTML = `<p class="empty">Não foi possível carregar as Ambulâncias: ${escapeHtml(e.message || e)}</p>`; }

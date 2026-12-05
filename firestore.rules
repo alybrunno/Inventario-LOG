@@ -30,7 +30,8 @@ service cloud.firestore {
       allow delete: if isSupervisor();
     }
 
-    // devolucoes: idem
+    // devolucoes: idem. Ambulâncias com exclusao_restrita=true também só podem
+    // ser apagadas por supervisor; esta proteção só vale se as regras forem implantadas.
     match /devolucoes/{id} {
       allow read, create, update: if isSignedIn();
       allow delete: if isSupervisor();
@@ -47,6 +48,56 @@ service cloud.firestore {
     match /comprovantes/{id} {
       allow read, create: if isSignedIn();
       allow delete: if isSupervisor();
+    }
+
+    // roteirizacoes: planejamento completo serializado; sem exclusão pelo app
+    match /roteirizacoes/{id} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly(['revisao', 'payload'])
+        && request.resource.data.revisao is int
+        && request.resource.data.revisao == 1
+        && request.resource.data.payload is string
+        && request.resource.data.payload.size() <= 700000;
+      allow update: if isSignedIn()
+        && request.resource.data.keys().hasOnly(['revisao', 'payload'])
+        && request.resource.data.revisao is int
+        && request.resource.data.revisao == resource.data.revisao + 1
+        && request.resource.data.payload is string
+        && request.resource.data.payload.size() <= 700000;
+      allow delete: if false;
+    }
+
+    // roteirizacoes_resumos: listagem sem endereços/coordenadas
+    match /roteirizacoes_resumos/{id} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly(['revisao', 'criado_por', 'criado_por_nome', 'total_pacotes', 'total_rotas', 'atualizada_em'])
+        && request.resource.data.revisao is int
+        && request.resource.data.revisao == 1
+        && request.resource.data.criado_por is string
+        && request.resource.data.criado_por_nome is string
+        && request.resource.data.total_pacotes is int
+        && request.resource.data.total_pacotes >= 0
+        && request.resource.data.total_pacotes <= 1000
+        && request.resource.data.total_rotas is int
+        && request.resource.data.total_rotas >= 0
+        && request.resource.data.total_rotas <= 1000
+        && request.resource.data.atualizada_em is timestamp;
+      allow update: if isSignedIn()
+        && request.resource.data.keys().hasOnly(['revisao', 'criado_por', 'criado_por_nome', 'total_pacotes', 'total_rotas', 'atualizada_em'])
+        && request.resource.data.revisao is int
+        && request.resource.data.revisao == resource.data.revisao + 1
+        && request.resource.data.criado_por is string
+        && request.resource.data.criado_por_nome is string
+        && request.resource.data.total_pacotes is int
+        && request.resource.data.total_pacotes >= 0
+        && request.resource.data.total_pacotes <= 1000
+        && request.resource.data.total_rotas is int
+        && request.resource.data.total_rotas >= 0
+        && request.resource.data.total_rotas <= 1000
+        && request.resource.data.atualizada_em is timestamp;
+      allow delete: if false;
     }
   }
 }

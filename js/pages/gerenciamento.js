@@ -389,10 +389,12 @@
     if (!ok2) return;
 
     const info = operadorInfo();
-    const resultado = { pacotes: 0, historico: 0, devolucoes: 0, comprovantes: 0 };
+    const resultado = { pacotes: 0, historico: 0, devolucoes: 0, comprovantes: 0, ambulancias_mantidas: 0 };
     try {
       resultado.pacotes = await DB.clearCollection('pacotes');
-      resultado.devolucoes = await DB.clearCollection('devolucoes');
+      const devolucoes = await DB.clearCollection('devolucoes', true);
+      resultado.devolucoes = devolucoes.apagados;
+      resultado.ambulancias_mantidas = devolucoes.mantidos;
       resultado.comprovantes = await DB.clearCollection('comprovantes');
       resultado.historico = await DB.clearCollection('historico');
     } catch (e) {
@@ -411,7 +413,8 @@
       });
     } catch (e) { console.error('[gerenciamento] falha ao registrar limpeza_total:', e); }
 
-    toast(`Base limpa: ${resultado.pacotes} pacotes, ${resultado.devolucoes} devoluções, ${resultado.comprovantes} comprovantes, ${resultado.historico} históricos.`, 'ok', 6000);
+    const mantidas = resultado.ambulancias_mantidas;
+    toast(`Base limpa: ${resultado.pacotes} pacotes, ${resultado.devolucoes} devoluções, ${resultado.comprovantes} comprovantes, ${resultado.historico} históricos.${mantidas ? ` ${mantidas} Ambulância(s) foram mantidas; apenas o Supervisor pode apagá-las.` : ''}`, mantidas ? 'warn' : 'ok', 8000);
   }
 
   // Executa a exclusão e registra no histórico quem apagou e quantos registros.

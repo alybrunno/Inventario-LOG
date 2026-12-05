@@ -150,7 +150,7 @@
       const operador = Auth.current();
       transacao.set(ref, { revisao, payload });
       transacao.set(resumos().doc(id), resumo(atual.dados, revisao));
-      transacao.set(grupoRef, { tipo: 'ambulancia', nome: intencao.nome, motorista: intencao.motorista, data_saida: intencao.data_saida, status: 'aguardando_retirada', itens, roteirizacao: { id, rota: rotaId, revisao: intencao.revisao }, criada_em: agora(), operador_criacao: operador ? operador.uid : null, operador_criacao_nome: operador ? operador.nome : null });
+      transacao.set(grupoRef, { tipo: 'ambulancia', exclusao_restrita: true, nome: intencao.nome, motorista: intencao.motorista, data_saida: intencao.data_saida, status: 'aguardando_retirada', itens, roteirizacao: { id, rota: rotaId, revisao: intencao.revisao }, criada_em: agora(), operador_criacao: operador ? operador.uid : null, operador_criacao_nome: operador ? operador.nome : null });
       itens.forEach((item, indice) => {
         transacao.set(refs[indice], { status: U.STATUS.AGUARDANDO_RETIRADA, reserva_ativa: { tipo: 'ambulancia', id: grupoRef.id, status_anterior: item.status_anterior }, atualizado_em: agora() }, { merge: true });
         transacao.set(historico().doc(), { tipo: 'ambulancia', id_pacote: item.id, status_anterior: item.status_anterior, status_novo: U.STATUS.AGUARDANDO_RETIRADA, operador: operador ? operador.uid : null, operador_nome: operador ? operador.nome : null, data_hora: agora(), detalhes: { acao: 'preparacao', ambulancia_id: grupoRef.id, nome: intencao.nome } });

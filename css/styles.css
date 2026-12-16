@@ -448,22 +448,6 @@ MIT License, Copyright (c) Harsha2lucky
   .dashboard-legend-dot { width: 10px; height: 10px; flex: 0 0 10px; border-radius: 50%; }
   .dashboard-legend-label { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: .82rem; }
   .dashboard-legend-item .num { font-size: .9rem; font-variant-numeric: tabular-nums; }
-  html[data-tema="escuro"] #shell:has(.nav-link[data-route="dashboard"].active) { background: #101629; }
-  html[data-tema="escuro"] #shell:has(.nav-link[data-route="dashboard"].active) .topbar { background: #111a2e; }
-  html[data-tema="escuro"] #shell:has(.nav-link[data-route="dashboard"].active) .sidebar { background: #151e34; border-color: #2b3650; }
-  html[data-tema="escuro"] #shell:has(.nav-link[data-route="dashboard"].active) .nav-link { color: #d5deee; }
-  html[data-tema="escuro"] #shell:has(.nav-link[data-route="dashboard"].active) .nav-link:hover { background: #26334e; }
-  html[data-tema="escuro"] #shell:has(.nav-link[data-route="dashboard"].active) .nav-link.active { background: #344160; color: #fff; box-shadow: inset 3px 0 #55cbd0; }
-  html[data-tema="escuro"] #dash-view { --donut-track: #344059; color: #edf2ff; }
-  html[data-tema="escuro"] #dash-view .card, html[data-tema="escuro"] #dash-view > .stat-grid .stat { background: #1a253d; border-color: #303c55; box-shadow: 0 10px 30px rgba(0,0,0,.15); }
-  html[data-tema="escuro"] #dash-view > .stat-grid .stat:nth-child(1) { background: linear-gradient(130deg, #087fa3, #405bc1); }
-  html[data-tema="escuro"] #dash-view > .stat-grid .stat:nth-child(2) { background: linear-gradient(130deg, #7950bf, #a449a2); }
-  html[data-tema="escuro"] #dash-view > .stat-grid .stat .num, html[data-tema="escuro"] #dash-view > .stat-grid .stat .lbl { color: #f1f5ff; }
-  html[data-tema="escuro"] #dash-view .dashboard-eyebrow, html[data-tema="escuro"] #dash-view .muted, html[data-tema="escuro"] #dash-view .dashboard-heading p, html[data-tema="escuro"] #dash-view .dashboard-distribution-copy p, html[data-tema="escuro"] #dash-view .dashboard-donut-center span { color: #c4d1e6; }
-  html[data-tema="escuro"] #dash-view .dashboard-distribution { background: linear-gradient(125deg, #1a3448, #292440); }
-  html[data-tema="escuro"] #dash-view .dashboard-legend-item:hover, html[data-tema="escuro"] #dash-view .kv.clickable:hover { background: #303d58; }
-  html[data-tema="escuro"] #dash-view .kv { border-color: #3b4960; }
-  html[data-tema="escuro"] #dash-view .kv b[style] { color: #ff9d9d !important; }
   @media (max-width: 800px) { .dashboard-legend { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 600px) {
     .theme-toggle { min-height: 44px; font-size: .75rem; padding: .35rem .5rem; }
@@ -475,6 +459,107 @@ MIT License, Copyright (c) Harsha2lucky
     .dashboard-legend { gap: .25rem; }
     .dashboard-legend-item { padding: .45rem .3rem; }
   }
+}
+
+@media screen {
+  :root {
+    --brand-blue: #3483fa; --brand-navy: #1e3a8a; --brand-deep: #2d3277;
+    --brand-yellow: #fff1a8; --brand-yellow-strong: #ffe88a;
+    --c-bg: #f2f5fb; --c-surface: #fff; --c-primary: #1e3a8a; --c-primary-2: #3483fa;
+    --c-accent: #1e3a8a; --c-ok: #1e3a8a; --c-warn: #ffe88a; --c-danger: #b42332;
+    --c-text: #17294a; --c-muted: #506480; --c-border: #d8e3f2;
+    --surface-soft: #eaf2ff; --surface-hover: #dce9fc; --surface-input: #f7faff;
+    --button-primary: #1e3a8a; --on-primary: #fff; --on-yellow: #17294a;
+    --header-bg: #1e3a8a; --sidebar-bg: #fff; --focus: #3483fa;
+    --login-bg: #e5efff; --danger-text: #a51b2b; --danger-soft: #fff0f1;
+    --shadow: 0 6px 22px rgba(30, 58, 138, .08); --shadow-lg: 0 16px 36px rgba(30, 58, 138, .16);
+    --chart-1: #1e3a8a; --chart-2: #3483fa; --chart-3: #70a7f7; --chart-4: #a5c7fa;
+    --chart-5: #9c6c0a; --chart-6: #bf8a16; --chart-7: #d9ae37; --chart-8: #f0ce64;
+    --chart-9: #2d3277; --chart-10: #3d62ad; --chart-11: #568cdc; --chart-12: #c2dafc;
+    --chart-13: #806019; --chart-14: #b58728; --chart-15: #e8bc50; --chart-16: #ffe88a;
+  }
+  html[data-tema="escuro"] {
+    color-scheme: dark;
+    --c-bg: #0e192d; --c-surface: #192a44; --c-primary: #a7caff; --c-primary-2: #79adff;
+    --c-text: #edf4ff; --c-muted: #bfcee2; --c-border: #39516f;
+    --surface-soft: #223957; --surface-hover: #304a6b; --surface-input: #101f35;
+    --button-primary: #2d61bc; --header-bg: #132747; --sidebar-bg: #162840;
+    --login-bg: #13243e; --danger-text: #ffb6bc; --danger-soft: #502b36;
+    --shadow: 0 6px 22px rgba(0, 0, 0, .18); --shadow-lg: 0 16px 36px rgba(0, 0, 0, .3);
+    --chart-1: #9fc4ff; --chart-2: #5899ff; --chart-3: #c1daff; --chart-4: #739bde;
+    --chart-5: #ffe88a; --chart-6: #d5ad3f; --chart-7: #fff1a8; --chart-8: #b9912e;
+    --chart-9: #77adff; --chart-10: #cfe1ff; --chart-11: #4b7ec5; --chart-12: #a8ceff;
+    --chart-13: #e6c966; --chart-14: #bd962d; --chart-15: #ffe3a0; --chart-16: #efc957;
+  }
+  body { background: var(--c-bg); color: var(--c-text); }
+  :focus-visible { outline-color: var(--focus); }
+  a, .pacote-grupo h4, .pacote-detalhes summary, .pacote-evento-tecnico summary { color: var(--c-primary); }
+  .btn { background: var(--surface-soft); color: var(--c-text); }
+  .btn-primary, .btn-accent, .btn-ok { background: var(--button-primary); color: var(--on-primary); }
+  .btn-warn, .toast.warn { background: var(--brand-yellow-strong); color: var(--on-yellow); }
+  .btn-danger, .toast.error { background: var(--c-danger); color: #fff; }
+  .btn-ghost { background: transparent; border-color: var(--c-border); color: var(--c-text); }
+  .toast, .toast.ok { background: var(--button-primary); color: var(--on-primary); }
+  label { color: var(--c-text); }
+  input, select, textarea { background: var(--surface-input); color: var(--c-text); border-color: var(--c-border); }
+  input::placeholder, textarea::placeholder { color: var(--c-muted); opacity: 1; }
+  .view-login { background: radial-gradient(ellipse at 20% 18%, var(--c-surface), transparent 48%), var(--login-bg); }
+  .login-card { background: var(--c-surface); color: var(--c-text); border-color: var(--c-border); box-shadow: var(--shadow-lg); }
+  .login-theme { display: flex; justify-content: flex-end; margin-bottom: .5rem; }
+  .login-theme .theme-toggle { background: var(--surface-soft); color: var(--c-text); border-color: var(--c-border); }
+  .login-logo { background: var(--button-primary); color: #fff; box-shadow: var(--shadow); }
+  .login-brand h1, .login-card label { color: var(--c-text); }
+  .login-eyebrow, .dashboard-eyebrow, #dash-view .dashboard-eyebrow { color: var(--c-primary); }
+  .login-field svg { color: var(--c-muted); }
+  .login-card input { background: var(--surface-input); color: var(--c-text); border-color: var(--c-border); box-shadow: none; }
+  .login-card input:focus-visible { outline-color: var(--focus); }
+  .login-card .btn-ghost { color: var(--c-primary); }
+  .login-error, .reset-success { color: var(--danger-text); }
+  .reset-success { color: var(--c-primary); }
+  .topbar { background: var(--header-bg); color: #fff; }
+  .topbar .btn-ghost { color: #fff; border-color: rgba(255,255,255,.5); }
+  .sidebar { background: var(--sidebar-bg); border-color: var(--c-border); }
+  .nav-link { color: var(--c-text); }
+  .nav-link:hover { background: var(--surface-hover); }
+  .nav-link.active { background: var(--surface-soft); color: var(--c-primary); box-shadow: inset 3px 0 var(--brand-blue); }
+  #shell:has(.nav-link[data-route="dashboard"].active) { background: var(--c-bg); }
+  .card, .stat, .list-item, .modal, .modal-list-header, .pacote-evento { background: var(--c-surface); color: var(--c-text); border-color: var(--c-border); }
+  .pacote-grupo, .pacote-evento-cadastro, .roteiro-sobra { background: var(--surface-soft); border-color: var(--c-border); }
+  .pacote-evento-origem { background: var(--brand-yellow); color: var(--on-yellow); }
+  .pacote-evento-aviso { color: var(--c-primary); }
+  .kv.clickable:hover, .dashboard-legend-item:hover { background: var(--surface-hover); }
+  th { background: var(--surface-soft); color: var(--c-text); }
+  td, th { border-color: var(--c-border); }
+  tbody tr:hover { background: var(--surface-hover); }
+  .tab { background: var(--surface-soft); color: var(--c-text); }
+  .tab.active { background: var(--button-primary); color: #fff; }
+  .st-em-rota, .st-no-piso, .st-motorista-2tent, .st-motorista-3tent, .st-devolvido, .st-entregue, .st-resolvido { background: var(--surface-soft); color: var(--c-primary); }
+  .st-com-driver, .st-aguardando, .st-2tent { background: var(--brand-yellow); color: var(--on-yellow); }
+  .badge-devolucao, .aviso-devolucao { background: var(--danger-soft); color: var(--danger-text); }
+  .pill-count { background: var(--button-primary); color: #fff; }
+  .modal:not(.modal-list) > .modal-actions { background: var(--c-surface); }
+  #dash-view { --donut-track: var(--c-border); color: var(--c-text); }
+  #dash-view .card, #dash-view > .stat-grid .stat { background: var(--c-surface); color: var(--c-text); border-color: var(--c-border); box-shadow: var(--shadow); }
+  #dash-view > .stat-grid .stat .num, #dash-view > .stat-grid .stat .lbl { color: var(--c-text); }
+  #dash-view > .stat-grid .stat.ok, #dash-view > .stat-grid .stat.warn { border-top-color: var(--c-border); }
+  #dash-view > .stat-grid .stat:nth-child(1) { background: var(--button-primary); border-color: transparent; }
+  #dash-view > .stat-grid .stat:nth-child(1) .num, #dash-view > .stat-grid .stat:nth-child(1) .lbl { color: #fff; }
+  #dash-view > .stat-grid .stat:nth-child(2) { background: var(--brand-yellow); border-color: transparent; }
+  #dash-view > .stat-grid .stat:nth-child(2) .num, #dash-view > .stat-grid .stat:nth-child(2) .lbl { color: var(--on-yellow); }
+  #dash-view .dashboard-distribution { background: var(--surface-soft); }
+  #dash-view .dashboard-donut-center span, #dash-view .dashboard-heading p { color: var(--c-muted); }
+  html[data-tema="escuro"] #dash-view .kv b[style] { color: var(--danger-text) !important; }
+  .dashboard-trend { flex: 1 1 320px; min-width: 0; }
+  .dashboard-trend h4 { margin: .5rem 0; font-size: 1.2rem; }
+  .dashboard-trend p { color: var(--c-muted); font-size: .85rem; line-height: 1.5; margin: 0; }
+  .dashboard-trend-chart { display: block; width: 100%; max-height: 190px; margin-top: .6rem; overflow: visible; }
+  .trend-grid { fill: none; stroke: var(--c-border); stroke-width: 1; }
+  .trend-line { fill: none; stroke: var(--brand-blue); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+  .trend-point { fill: var(--brand-blue); stroke: var(--c-surface); stroke-width: 2; }
+  .trend-axis { fill: var(--c-muted); font-size: 10px; }
+  .trend-accessible { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+  .dashboard-trend .trend-empty { padding: 2.5rem 0; }
+  @media (max-width: 600px) { .dashboard-trend { flex-basis: auto; width: 100%; } }
 }
 
 /* ---------- Print: thermal receipt ---------- */

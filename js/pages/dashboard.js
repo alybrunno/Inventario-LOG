@@ -51,7 +51,7 @@
     const totalAtivos = ativos.length;
     const finalizados = counts[U.STATUS.ENTREGUE] + counts[U.STATUS.RESOLVIDO];
     const chartStatuses = STATUS_ORDER.concat(Object.keys(counts).filter(status => !STATUS_ORDER.includes(status)));
-    const chartColors = ['#087eb5', '#08a6a1', '#7455ca', '#cc6489', '#d28b38', '#4e73cc', '#8770bd', '#248c9b', '#ad699f', '#6c87a2', '#a17435', '#69a27d', '#b55b62', '#7154a1', '#238968', '#6c7e93'];
+    const chartColors = Array.from({ length: 16 }, (_, index) => `var(--chart-${index + 1})`);
     let chartOffset = 0;
     const chartSegments = chartStatuses.map((status, index) => {
       const amount = counts[status] || 0;
@@ -60,6 +60,30 @@
       chartOffset += fraction;
       return circle;
     }).join('');
+    const dayKey = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    const today = new Date();
+    const dailyRoutes = Array.from({ length: 14 }, (_, index) => {
+      const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 13 + index);
+      return { key: dayKey(date), label: date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }), count: 0 };
+    });
+    const dailyByKey = new Map(dailyRoutes.map(day => [day.key, day]));
+    pacotes.forEach(pacote => {
+      let date;
+      try { date = U.parseDateFlexible(pacote.data_rota); } catch (_) { return; }
+      if (!(date instanceof Date) || !Number.isFinite(date.getTime())) return;
+      if (typeof pacote.data_rota === 'string') {
+        const raw = pacote.data_rota.trim();
+        const iso = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        const brazilian = raw.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+        const sourceKey = iso ? `${iso[1]}-${iso[2]}-${iso[3]}` : brazilian ? `${brazilian[3]}-${brazilian[2]}-${brazilian[1]}` : null;
+        if (sourceKey && sourceKey !== dayKey(date)) return;
+      }
+      const day = dailyByKey.get(dayKey(date));
+      if (day) day.count++;
+    });
+    const dailyTotal = dailyRoutes.reduce((sum, day) => sum + day.count, 0);
+    const dailyMax = Math.max(1, ...dailyRoutes.map(day => day.count));
+    const dailyPoints = dailyRoutes.map((day, index) => ({ ...day, x: 30 + index * 410 / 13, y: 122 - day.count / dailyMax * 94 }));
 
     container.innerHTML = `
       <div id="dash-view">
@@ -81,7 +105,18 @@
             <svg class="dashboard-donut" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="46" fill="none" stroke="var(--donut-track)" stroke-width="12"></circle><g transform="rotate(-90 60 60)">${chartSegments}</g></svg>
             <div class="dashboard-donut-center" aria-hidden="true"><strong>${pacotes.length}</strong><span>cadastros</span></div>
           </div>
-          <div class="dashboard-distribution-copy"><span class="dashboard-eyebrow">PANORAMA COMPLETO</span><h4>Uma visão de cada situação</h4><p>A rosca considera todos os cadastros. Selecione um status para consultar os pacotes.</p></div>
+          <div class="dashboard-trend">
+            <span class="dashboard-eyebrow">DATA DE ROTA · ÚLTIMOS 14 DIAS</span>
+            <h4>Pacotes por dia</h4>
+            <p>Cadastros agrupados pela data de rota, incluindo hoje.</p>
+            ${dailyTotal ? `<svg class="dashboard-trend-chart" viewBox="0 0 460 160" role="img" aria-label="Pacotes por data de rota nos últimos 14 dias.">
+              <path class="trend-grid" d="M30 28H440 M30 75H440 M30 122H440"></path>
+              <text class="trend-axis" x="24" y="32" text-anchor="end">${dailyMax}</text><text class="trend-axis" x="24" y="126" text-anchor="end">0</text>
+              <polyline class="trend-line" points="${dailyPoints.map(day => `${day.x},${day.y}`).join(' ')}"></polyline>
+              ${dailyPoints.map(day => `<circle class="trend-point" cx="${day.x}" cy="${day.y}" r="3.5"><title>${day.label}: ${day.count} pacote(s)</title></circle>`).join('')}
+              ${dailyPoints.filter((day, index) => [0, 3, 6, 9, 13].includes(index)).map(day => `<text class="trend-axis" x="${day.x}" y="147" text-anchor="middle">${day.label}</text>`).join('')}
+            </svg><div class="trend-accessible">${dailyRoutes.map(day => `${day.label}: ${day.count} pacote(s)`).join('; ')}</div>` : '<p class="trend-empty">Nenhuma data de rota nos últimos 14 dias.</p>'}
+          </div>
         </div>
         <div id="dash-status"></div>
       </div>

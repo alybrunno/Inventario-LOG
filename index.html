@@ -8,15 +8,15 @@
   <script>
     try { document.documentElement.dataset.tema = localStorage.getItem('inventariolog-tema') === 'escuro' ? 'escuro' : 'claro'; } catch (_) { document.documentElement.dataset.tema = 'claro'; }
     document.addEventListener('DOMContentLoaded', () => {
-      const button = document.getElementById('theme-toggle');
-      const update = () => { const dark = document.documentElement.dataset.tema === 'escuro'; button.setAttribute('aria-pressed', String(dark)); button.textContent = dark ? 'Tema: Escuro' : 'Tema: Claro'; };
+      const buttons = document.querySelectorAll('.theme-toggle');
+      const update = () => { const dark = document.documentElement.dataset.tema === 'escuro'; buttons.forEach(button => { button.setAttribute('aria-pressed', String(dark)); button.textContent = dark ? 'Tema: Escuro' : 'Tema: Claro'; }); };
       update();
-      button.addEventListener('click', () => {
+      buttons.forEach(button => button.addEventListener('click', () => {
         const theme = document.documentElement.dataset.tema === 'escuro' ? 'claro' : 'escuro';
         document.documentElement.dataset.tema = theme;
         try { localStorage.setItem('inventariolog-tema', theme); } catch (_) {}
         update();
-      });
+      }));
     });
   </script>
   <link rel="stylesheet" href="css/styles.css" />
@@ -28,6 +28,7 @@
     <!-- Login view -->
     <section id="view-login" class="view view-login">
       <div class="login-card">
+        <div class="login-theme"><button type="button" class="theme-toggle" aria-label="Alternar tema" aria-pressed="false">Tema: Claro</button></div>
         <div class="login-brand">
           <div class="login-logo" aria-hidden="true">LOG</div>
           <span class="login-eyebrow">OPERAÇÃO · INVENTÁRIO</span>
@@ -64,7 +65,7 @@
         <button class="menu-toggle" id="menu-toggle" aria-label="Menu">☰</button>
         <div class="topbar-title">Inventário LOG</div>
         <div class="topbar-user">
-          <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Tema escuro no dashboard" aria-pressed="false" title="Tema escuro aplicado ao dashboard">Tema: Claro</button>
+          <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Alternar tema" aria-pressed="false">Tema: Claro</button>
           <span id="user-badge" class="user-badge"></span>
           <button class="btn btn-ghost btn-sm" id="logout-btn">Sair</button>
         </div>

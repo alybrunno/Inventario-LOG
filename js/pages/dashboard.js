@@ -50,6 +50,23 @@
     const total = pendentes.length;
     const totalAtivos = ativos.length;
     const finalizados = counts[U.STATUS.ENTREGUE] + counts[U.STATUS.RESOLVIDO];
+    const chartStatuses = STATUS_ORDER.concat(Object.keys(counts).filter(status => !STATUS_ORDER.includes(status)));
+    const chartColors = Array.from({ length: 16 }, (_, index) => `var(--chart-${index + 1})`);
+    let chartOffset = 0;
+    const chartSegments = chartStatuses.map((status, index) => {
+      const amount = counts[status] || 0;
+      const fraction = pacotes.length ? amount / pacotes.length * 100 : 0;
+      const circle = `<circle cx="60" cy="60" r="46" pathLength="100" fill="none" stroke="${chartColors[index % chartColors.length]}" stroke-width="12" stroke-dasharray="${fraction} ${100 - fraction}" stroke-dashoffset="${-chartOffset}"></circle>`;
+      chartOffset += fraction;
+      return circle;
+    }).join('');
+    const chartMax = Math.max(1, ...chartStatuses.map(status => counts[status] || 0));
+    const chartPoints = chartStatuses.map((status, index) => ({
+      x: 24 + index * 432 / Math.max(1, chartStatuses.length - 1),
+      y: 132 - (counts[status] || 0) / chartMax * 104,
+      status,
+      value: counts[status] || 0
+    }));
 
     container.innerHTML = `
       <div id="dash-view">
@@ -66,8 +83,21 @@
 
       <div class="card dashboard-status-card">
         <div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">DISTRIBUIÇÃO</span><h3>Pacotes por status</h3></div><span class="muted small">Contagem por situação</span></div>
-        <div class="dashboard-chart" role="img" aria-label="Distribuição de pacotes por status. As contagens estão disponíveis nos cartões abaixo.">
-          ${STATUS_ORDER.map(status => `<div class="dashboard-bar-row"><span>${escapeHtml(status)}</span><div class="dashboard-bar-track"><i style="width:${Math.max(0, Math.min(100, (counts[status] || 0) / Math.max(1, ...STATUS_ORDER.map(item => counts[item] || 0)) * 100))}%"></i></div><b>${counts[status] || 0}</b></div>`).join('')}
+        <div class="dashboard-distribution">
+          <div class="dashboard-donut-wrap" role="img" aria-label="Distribuição dos ${pacotes.length} cadastros por status. As contagens completas estão disponíveis na legenda abaixo.">
+            <svg class="dashboard-donut" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="46" fill="none" stroke="var(--donut-track)" stroke-width="12"></circle><g transform="rotate(-90 60 60)">${chartSegments}</g></svg>
+            <div class="dashboard-donut-center" aria-hidden="true"><strong>${pacotes.length}</strong><span>cadastros</span></div>
+          </div>
+          <div class="dashboard-line-wrap">
+            <span class="dashboard-eyebrow">CONTAGEM POR SITUAÇÃO</span>
+            <h4>Comparativo de status</h4>
+            <p>Mesmos dados da rosca, na ordem da legenda. Não representa evolução no tempo.</p>
+            <svg class="dashboard-line" viewBox="0 0 480 160" role="img" aria-label="Contagem por status, na ordem da legenda abaixo.">
+              <path class="dashboard-line-grid" d="M24 28H456 M24 80H456 M24 132H456"></path>
+              <polyline class="dashboard-line-path" points="${chartPoints.map(point => `${point.x},${point.y}`).join(' ')}"></polyline>
+              ${chartPoints.map((point, index) => `<g><circle class="dashboard-line-point" cx="${point.x}" cy="${point.y}" r="4"><title>${escapeHtml(point.status === 'undefined' || point.status === 'null' ? 'Status não informado' : point.status)}: ${point.value}</title></circle><text x="${point.x}" y="153" text-anchor="middle">${index + 1}</text></g>`).join('')}
+            </svg>
+          </div>
         </div>
         <div id="dash-status"></div>
       </div>
@@ -99,16 +129,21 @@
     `;
 
     const dashStatus = container.querySelector('#dash-status');
-    const grid = el('div', { class: 'stat-grid' });
-    STATUS_ORDER.forEach(s => {
-      const card = el('div', { class: 'stat clickable', 'data-filter': 'status', 'data-valor': s });
-      card.innerHTML = `<div class="num">${counts[s] || 0}</div><div class="lbl">${statusBadge(s)}</div>`;
+    const grid = el('div', { class: 'dashboard-legend' });
+    chartStatuses.forEach((status, index) => {
+      const missing = status === 'undefined' || status === 'null';
+      const card = missing ? el('div', { class: 'dashboard-legend-item' }) : el('button', { type: 'button', class: 'dashboard-legend-item clickable', 'data-filter': 'status', 'data-valor': status });
+      card.innerHTML = `<span class="dashboard-legend-dot" style="background:${chartColors[index % chartColors.length]}" aria-hidden="true"></span><span class="dashboard-legend-index" aria-hidden="true">${index + 1}</span><span class="dashboard-legend-label">${escapeHtml(status === 'undefined' || status === 'null' ? 'Status não informado' : status)}</span><b class="num">${counts[status] || 0}</b>`;
       grid.appendChild(card);
     });
     dashStatus.appendChild(grid);
 
     // ---- delegação de clique em todos os elementos filtráveis ----
     const view = container.querySelector('#dash-view');
+    view.querySelectorAll('[data-filter]:not(button)').forEach(node => { node.setAttribute('role', 'button'); node.tabIndex = 0; });
+    view.addEventListener('keydown', e => {
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-filter]:not(button)')) { e.preventDefault(); e.target.click(); }
+    });
     view.addEventListener('click', (e) => {
       const node = e.target.closest('[data-filter]');
       if (!node || !view.contains(node)) return;

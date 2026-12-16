@@ -5,6 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#1d3557" />
   <title>Inventário LOG</title>
+  <script>
+    try { document.documentElement.dataset.tema = localStorage.getItem('inventariolog-tema') === 'escuro' ? 'escuro' : 'claro'; } catch (_) { document.documentElement.dataset.tema = 'claro'; }
+    document.addEventListener('DOMContentLoaded', () => {
+      const buttons = document.querySelectorAll('.theme-toggle');
+      const update = () => { const dark = document.documentElement.dataset.tema === 'escuro'; buttons.forEach(button => { button.setAttribute('aria-pressed', String(dark)); button.textContent = dark ? 'Tema: Escuro' : 'Tema: Claro'; }); };
+      update();
+      buttons.forEach(button => button.addEventListener('click', () => {
+        const theme = document.documentElement.dataset.tema === 'escuro' ? 'claro' : 'escuro';
+        document.documentElement.dataset.tema = theme;
+        try { localStorage.setItem('inventariolog-tema', theme); } catch (_) {}
+        update();
+      }));
+    });
+  </script>
   <link rel="stylesheet" href="css/styles.css" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 </head>
@@ -14,6 +28,7 @@
     <!-- Login view -->
     <section id="view-login" class="view view-login">
       <div class="login-card">
+        <div class="login-theme"><button type="button" class="theme-toggle" aria-label="Alternar tema" aria-pressed="false">Tema: Claro</button></div>
         <div class="login-brand">
           <div class="login-logo" aria-hidden="true">LOG</div>
           <span class="login-eyebrow">OPERAÇÃO · INVENTÁRIO</span>
@@ -50,6 +65,7 @@
         <button class="menu-toggle" id="menu-toggle" aria-label="Menu">☰</button>
         <div class="topbar-title">Inventário LOG</div>
         <div class="topbar-user">
+          <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Alternar tema" aria-pressed="false">Tema: Claro</button>
           <span id="user-badge" class="user-badge"></span>
           <button class="btn btn-ghost btn-sm" id="logout-btn">Sair</button>
         </div>

@@ -205,6 +205,7 @@
   });
 
   const sidebar = $('#sidebar');
+  const tooltip = $('#sidebar-tooltip');
   const backdrop = $('#sidebar-backdrop');
   const menuButton = $('#menu-toggle');
   const shell = $('#shell');
@@ -218,15 +219,17 @@
     } catch (_) {}
   });
   function updateMenu() {
+    tooltip.classList.remove('visible');
     const isDesktop = desktop.matches;
     const open = menuState[isDesktop ? 'desktop' : 'mobile'];
     shell.classList.toggle('sidebar-collapsed', isDesktop && !open);
     sidebar.classList.toggle('open', !isDesktop && open);
     backdrop.classList.toggle('open', !isDesktop && open);
-    sidebar.inert = !open;
+    sidebar.inert = !isDesktop && !open;
     menuButton.setAttribute('aria-expanded', String(open));
-    menuButton.setAttribute('aria-label', open ? 'Ocultar menu' : 'Mostrar menu');
-    menuButton.title = open ? 'Ocultar menu' : 'Mostrar menu';
+    const label = isDesktop ? (open ? 'Recolher menu' : 'Expandir menu') : (open ? 'Fechar menu' : 'Abrir menu');
+    menuButton.setAttribute('aria-label', label);
+    menuButton.title = label;
   }
   function setMenu(mode, open) {
     menuState[mode] = open;
@@ -236,6 +239,28 @@
   menuButton.addEventListener('click', () => {
     const mode = desktop.matches ? 'desktop' : 'mobile';
     setMenu(mode, !menuState[mode]);
+  });
+  sidebar.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && event.target.matches('.nav-link')) event.target.click();
+  });
+  function showTooltip(link) {
+    if (!link || !desktop.matches || menuState.desktop) return;
+    const rect = link.getBoundingClientRect();
+    tooltip.textContent = link.dataset.tooltip;
+    tooltip.style.left = `${sidebar.getBoundingClientRect().right + 14}px`;
+    tooltip.style.top = `${rect.top + rect.height / 2}px`;
+    tooltip.classList.add('visible');
+  }
+  sidebar.addEventListener('pointerover', event => showTooltip(event.target.closest('.nav-link')));
+  sidebar.addEventListener('pointerout', event => {
+    if (!(event.relatedTarget instanceof Element) || !event.relatedTarget.closest('.nav-link')) tooltip.classList.remove('visible');
+  });
+  sidebar.addEventListener('focusin', event => showTooltip(event.target.closest('.nav-link')));
+  sidebar.addEventListener('focusout', () => tooltip.classList.remove('visible'));
+  sidebar.addEventListener('scroll', () => {
+    const focused = sidebar.contains(document.activeElement) ? document.activeElement.closest('.nav-link') : null;
+    if (focused) showTooltip(focused);
+    else tooltip.classList.remove('visible');
   });
   $('#sidebar-close').addEventListener('click', () => {
     setMenu('mobile', false);

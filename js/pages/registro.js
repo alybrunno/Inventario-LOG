@@ -4,6 +4,13 @@
 (function () {
   const { el, $, toast, beep, statusBadge, escapeHtml, confirmDialog, normalizeId } = window.U;
   const S = window.U.STATUS;
+  const CIDADES = [
+    'Agrestina', 'Altinho', 'Ameixas', 'Barra de Guabiraba', 'Bezerros', 'Belo Jardim',
+    'Bonito', 'Cachoeira Seca', 'Cachoeirinha', 'Camocim', 'Caruaru', 'Chã Grande',
+    'Cruzes', 'Cupira', 'Gravatá', 'Jurema', 'Lagoa dos Gatos', 'Panelas', 'Pelada',
+    'Queimadas', 'Rafael', 'Riacho das Almas', 'Sairé', 'São Caitano', 'São Joaquim',
+    'Sapucarana', 'Serra do Vento'
+  ];
 
   let sessao = []; // pacotes conferidos nesta sessão: {id, motivo_real, motorista}
   let sessaoId;
@@ -91,7 +98,7 @@
         <input type="text" id="f-motorista" value="${escapeHtml(pacote.motorista || '')}" />
       </label>
       <label>Cidade
-        <input type="text" id="f-cidade" value="${escapeHtml(pacote.cidade || '')}" />
+        ${pacote._novo ? `<select id="f-cidade"><option value="">Selecione a cidade</option>${CIDADES.map(cidade => `<option value="${escapeHtml(cidade)}">${escapeHtml(cidade)}</option>`).join('')}</select>` : `<input type="text" id="f-cidade" value="${escapeHtml(pacote.cidade || '')}" />`}
       </label>
       <label>Tentou entregar? (tentativa de reversão)
         <select id="f-reversao">

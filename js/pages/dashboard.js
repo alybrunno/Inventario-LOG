@@ -53,7 +53,7 @@
 
     container.innerHTML = `
       <div id="dash-view">
-      <h2 class="page-title">Dashboard</h2>
+      <div class="dashboard-heading"><div><span class="dashboard-eyebrow">VISÃO GERAL · OPERAÇÃO</span><h2 class="page-title">Dashboard</h2></div><p>Um panorama dos pacotes e pontos de atenção.</p></div>
 
       <div class="stat-grid" style="margin-bottom:1rem">
         <div class="stat clickable" data-filter="total"><div class="num">${total}</div><div class="lbl">Total de pacotes</div></div>
@@ -64,8 +64,11 @@
         <div class="stat warn clickable" data-filter="faltantes"><div class="num">${pacotes.filter(p => p.pacote_faltante === true).length}</div><div class="lbl">Pacotes faltantes</div></div>
       </div>
 
-      <div class="card">
-        <h3>Pacotes por status</h3>
+      <div class="card dashboard-status-card">
+        <div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">DISTRIBUIÇÃO</span><h3>Pacotes por status</h3></div><span class="muted small">Contagem por situação</span></div>
+        <div class="dashboard-chart" role="img" aria-label="Distribuição de pacotes por status. As contagens estão disponíveis nos cartões abaixo.">
+          ${STATUS_ORDER.map(status => `<div class="dashboard-bar-row"><span>${escapeHtml(status)}</span><div class="dashboard-bar-track"><i style="width:${Math.max(0, Math.min(100, (counts[status] || 0) / Math.max(1, ...STATUS_ORDER.map(item => counts[item] || 0)) * 100))}%"></i></div><b>${counts[status] || 0}</b></div>`).join('')}
+        </div>
         <div id="dash-status"></div>
       </div>
 

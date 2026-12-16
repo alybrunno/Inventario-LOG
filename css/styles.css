@@ -351,6 +351,74 @@ td.row-actions { display: flex; gap: .4rem; flex-wrap: wrap; }
   .stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
+/*
+From Uiverse.io by Harsha2lucky - https://uiverse.io/Harsha2lucky/dangerous-mouse-44
+MIT License, Copyright (c) Harsha2lucky
+*/
+@media screen {
+  :root { --c-bg: #edf1f3; --c-primary: #153e50; --c-primary-2: #285d6d; --c-text: #20343d; --c-muted: #5c6d76; --c-border: #dce4e7; --shadow: 0 6px 22px rgba(36, 60, 70, .07); }
+  :focus-visible { outline: 3px solid #287d91; outline-offset: 3px; }
+  .btn { border-radius: 11px; transition: transform .16s ease, box-shadow .16s ease, filter .16s ease; }
+  .btn-primary { background: #174b5e; box-shadow: 0 5px 12px rgba(18, 65, 82, .18); }
+  .btn:not(:disabled):hover { box-shadow: 0 6px 15px rgba(29, 65, 78, .16); }
+  .view-login { position: relative; overflow: hidden; min-height: 100vh; background: radial-gradient(ellipse at 20% 18%, #f5f7f7 0, transparent 42%), linear-gradient(140deg, #dce5e8, #cfdde1); padding: 2rem 1rem; }
+  .view-login::before, .view-login::after { content: ''; position: absolute; width: min(38vw, 480px); aspect-ratio: 1; border: 1px solid rgba(53, 95, 106, .12); border-radius: 50%; pointer-events: none; }
+  .view-login::before { top: -23%; left: -8%; box-shadow: 0 0 0 42px rgba(255,255,255,.12), 0 0 0 85px rgba(255,255,255,.08); }
+  .view-login::after { right: -14%; bottom: -30%; box-shadow: 0 0 0 55px rgba(255,255,255,.13), 0 0 0 110px rgba(255,255,255,.07); }
+  .login-card { position: relative; z-index: 1; max-width: 450px; padding: 2.45rem; border: 1px solid rgba(255,255,255,.55); border-radius: 24px; background: #e2e9eb; box-shadow: 18px 18px 44px rgba(77, 103, 113, .22), -14px -14px 38px rgba(255,255,255,.65); animation: login-arrive .42s ease both; }
+  .login-brand { text-align: left; margin-bottom: 1.65rem; }
+  .login-logo { width: 58px; height: 58px; margin: 0 0 1.5rem; border-radius: 18px; font-size: 1rem; background: linear-gradient(145deg, #27677a, #153e50); box-shadow: 5px 6px 12px rgba(52, 87, 99, .24), -5px -5px 12px rgba(255,255,255,.75); }
+  .login-eyebrow, .dashboard-eyebrow { display: block; color: #426b76; font-size: .69rem; font-weight: 800; letter-spacing: .14em; }
+  .login-brand h1 { margin: .55rem 0 .45rem; font-size: clamp(1.7rem, 4vw, 2.05rem); letter-spacing: -.045em; color: #193b48; }
+  .login-brand p { margin: 0; max-width: 29ch; line-height: 1.55; }
+  .login-card label { color: #344f59; margin-bottom: 1rem; }
+  .login-field { position: relative; display: block; }
+  .login-field svg { position: absolute; z-index: 1; left: 17px; top: 50%; width: 19px; height: 19px; color: #526f78; transform: translateY(-40%); pointer-events: none; }
+  .login-card input { min-height: 52px; border: 1px solid transparent; border-radius: 28px; background: #e2e9eb; padding: .8rem 1rem .8rem 3rem; box-shadow: inset 4px 4px 9px #bfcbcf, inset -5px -5px 10px #f7fbfc; }
+  #reset-form input { padding-left: 1rem; }
+  .login-card input:focus-visible { outline: 3px solid #287d91; outline-offset: 2px; }
+  .login-card .btn-primary { min-height: 52px; margin-top: .45rem; border-radius: 28px; }
+  .login-card .btn-ghost { min-height: 44px; border: 0; color: #275f70; }
+  .login-card .login-error { line-height: 1.45; }
+  .topbar { background: #173e4d; box-shadow: 0 3px 14px rgba(17, 45, 56, .18); }
+  .topbar-user .btn { flex: 0 0 auto; }
+  .topbar-user .user-badge { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sidebar { background: #f7f9f9; }
+  .nav-link { color: #425b64; border-radius: 11px; }
+  .nav-link.active { background: #dcebed; color: #174b5e; box-shadow: inset 3px 0 #2b7885; }
+  .nav-link:hover { background: #e7f0f1; }
+  .card { border: 1px solid rgba(217, 228, 230, .8); border-radius: 16px; }
+  .dashboard-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: .6rem; margin: .2rem 0 1.3rem; }
+  .dashboard-heading .page-title { margin: .3rem 0 0; font-size: clamp(1.7rem, 3vw, 2.1rem); letter-spacing: -.045em; }
+  .dashboard-heading p { margin: 0; color: var(--c-muted); font-size: .87rem; }
+  #dash-view > .stat-grid { gap: .8rem; margin-bottom: 1.1rem !important; }
+  #dash-view > .stat-grid .stat { position: relative; overflow: hidden; border: 1px solid #dfe9e9; border-top: 3px solid #3e8790; padding: 1.1rem; background: linear-gradient(150deg, #fff, #f6fafa); }
+  #dash-view > .stat-grid .stat.warn { border-top-color: #bd8a20; }
+  #dash-view > .stat-grid .stat.danger { border-top-color: #bd5551; }
+  #dash-view > .stat-grid .stat.ok { border-top-color: #32947d; }
+  #dash-view > .stat-grid .stat .num { font-size: 2rem; line-height: 1.1; color: #193f4d; letter-spacing: -.04em; }
+  #dash-view > .stat-grid .stat .lbl { margin-top: .55rem; color: #50656d; font-weight: 600; }
+  .dashboard-section-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: .5rem; margin-bottom: 1rem; }
+  .dashboard-section-heading h3 { margin: .3rem 0 0; font-size: 1.2rem; }
+  .dashboard-chart { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem 2rem; padding: 1.1rem; margin-bottom: 1.2rem; border-radius: 14px; background: #f1f6f6; }
+  .dashboard-bar-row { display: grid; grid-template-columns: minmax(95px, 1fr) minmax(45px, 1.3fr) 2.5rem; gap: .65rem; align-items: center; min-width: 0; font-size: .76rem; color: #3a555e; }
+  .dashboard-bar-row > span { overflow-wrap: anywhere; }
+  .dashboard-bar-row b { text-align: right; color: #1d4856; font-variant-numeric: tabular-nums; }
+  .dashboard-bar-track { height: 7px; overflow: hidden; border-radius: 8px; background: #d7e5e6; }
+  .dashboard-bar-track i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #2f7d88, #61a99b); }
+  #dash-status .stat { box-shadow: none; border: 1px solid #e1e9ea; background: #fbfdfd; }
+  #dash-status .stat .num { font-size: 1.3rem; color: #214e59; }
+  @keyframes login-arrive { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+  @media (max-width: 600px) {
+    .login-card { padding: 1.6rem; border-radius: 20px; }
+    .login-logo { margin-bottom: 1.15rem; }
+    .dashboard-chart { grid-template-columns: minmax(0, 1fr); padding: .9rem; }
+    .dashboard-heading p { flex-basis: 100%; }
+    #dash-view > .stat-grid .stat { padding: .85rem; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
+}
+
 /* ---------- Print: thermal receipt ---------- */
 @media print {
   body * { visibility: hidden; }

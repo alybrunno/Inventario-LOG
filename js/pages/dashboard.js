@@ -101,14 +101,14 @@
       <div class="card dashboard-status-card">
         <div class="dashboard-section-heading"><div><span class="dashboard-eyebrow">DISTRIBUIÇÃO</span><h3>Pacotes por status</h3></div><span class="muted small">Contagem por situação</span></div>
         <div class="dashboard-distribution">
-          <div class="dashboard-donut-wrap" role="img" aria-label="Distribuição dos ${pacotes.length} cadastros por status. As contagens completas estão disponíveis na legenda abaixo.">
+          <div class="dashboard-donut-wrap" role="img" aria-label="Distribuição dos ${pacotes.length} pacotes por status. As contagens completas estão disponíveis na legenda abaixo.">
             <svg class="dashboard-donut" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="46" fill="none" stroke="var(--donut-track)" stroke-width="12"></circle><g transform="rotate(-90 60 60)">${chartSegments}</g></svg>
-            <div class="dashboard-donut-center" aria-hidden="true"><strong>${pacotes.length}</strong><span>cadastros</span></div>
+            <div class="dashboard-donut-center" aria-hidden="true"><strong>${pacotes.length}</strong><span>pacotes</span></div>
           </div>
           <div class="dashboard-trend">
             <span class="dashboard-eyebrow">DATA DE ROTA · ÚLTIMOS 14 DIAS</span>
             <h4>Pacotes por dia</h4>
-            <p>Cadastros agrupados pela data de rota, incluindo hoje.</p>
+            <p>Pacotes agrupados pela data de rota, incluindo hoje.</p>
             ${dailyTotal ? `<svg class="dashboard-trend-chart" viewBox="0 0 460 160" role="img" aria-label="Pacotes por data de rota nos últimos 14 dias.">
               <path class="trend-grid" d="M30 28H440 M30 75H440 M30 122H440"></path>
               <text class="trend-axis" x="24" y="32" text-anchor="end">${dailyMax}</text><text class="trend-axis" x="24" y="126" text-anchor="end">0</text>

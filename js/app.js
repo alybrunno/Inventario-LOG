@@ -204,17 +204,55 @@
     await Auth.logout();
   });
 
-  // Sidebar toggle (mobile)
   const sidebar = $('#sidebar');
   const backdrop = $('#sidebar-backdrop');
-  $('#menu-toggle').addEventListener('click', () => {
-    sidebar.classList.toggle('open');
-    backdrop.classList.toggle('open');
+  const menuButton = $('#menu-toggle');
+  const shell = $('#shell');
+  const desktop = window.matchMedia('(min-width: 900px)');
+  const menuKeys = { desktop: 'inventariolog-menu-desktop', mobile: 'inventariolog-menu-mobile' };
+  const menuState = { desktop: true, mobile: false };
+  Object.keys(menuState).forEach(mode => {
+    try {
+      const saved = localStorage.getItem(menuKeys[mode]);
+      if (saved === 'aberto' || saved === 'fechado') menuState[mode] = saved === 'aberto';
+    } catch (_) {}
   });
-  backdrop.addEventListener('click', () => {
-    sidebar.classList.remove('open');
-    backdrop.classList.remove('open');
+  function updateMenu() {
+    const isDesktop = desktop.matches;
+    const open = menuState[isDesktop ? 'desktop' : 'mobile'];
+    shell.classList.toggle('sidebar-collapsed', isDesktop && !open);
+    sidebar.classList.toggle('open', !isDesktop && open);
+    backdrop.classList.toggle('open', !isDesktop && open);
+    sidebar.inert = !open;
+    menuButton.setAttribute('aria-expanded', String(open));
+    menuButton.setAttribute('aria-label', open ? 'Ocultar menu' : 'Mostrar menu');
+    menuButton.title = open ? 'Ocultar menu' : 'Mostrar menu';
+  }
+  function setMenu(mode, open) {
+    menuState[mode] = open;
+    try { localStorage.setItem(menuKeys[mode], open ? 'aberto' : 'fechado'); } catch (_) {}
+    updateMenu();
+  }
+  menuButton.addEventListener('click', () => {
+    const mode = desktop.matches ? 'desktop' : 'mobile';
+    setMenu(mode, !menuState[mode]);
   });
+  $('#sidebar-close').addEventListener('click', () => {
+    setMenu('mobile', false);
+    menuButton.focus();
+  });
+  backdrop.addEventListener('click', () => setMenu('mobile', false));
+  window.addEventListener('inventariolog:navegacao', () => {
+    if (!desktop.matches && menuState.mobile) setMenu('mobile', false);
+  });
+  window.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !desktop.matches && menuState.mobile) {
+      setMenu('mobile', false);
+      menuButton.focus();
+    }
+  });
+  desktop.addEventListener('change', updateMenu);
+  updateMenu();
 
   // Auth state
   Auth.onChange(user => {

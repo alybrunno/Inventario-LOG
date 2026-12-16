@@ -19,6 +19,7 @@
     name = routes[parts[0]] ? parts[0] : 'dashboard';
     const route = name === parts[0] ? raw : name;
     const params = new URLSearchParams(parts.slice(1).join('?'));
+    const hadRoute = currentRoute !== null;
     if (currentRoute !== route) { previousRoute = currentRoute; currentRoute = route; }
     const request = ++navigation;
     document.querySelectorAll('#modal-root .modal-overlay').forEach(node => node.remove());
@@ -31,9 +32,7 @@
 
     // marca link ativo
     $$('.nav-link').forEach(l => l.classList.toggle('active', l.getAttribute('data-route') === name));
-    // fecha sidebar no mobile
-    document.getElementById('sidebar').classList.remove('open');
-    document.getElementById('sidebar-backdrop').classList.remove('open');
+    if (hadRoute) window.dispatchEvent(new Event('inventariolog:navegacao'));
 
     if (location.hash !== '#' + route) {
       history.replaceState(null, '', '#' + route);

@@ -518,7 +518,31 @@ MIT License, Copyright (c) Harsha2lucky
   .reset-success { color: var(--c-primary); }
   .topbar { background: var(--header-bg); color: #fff; }
   .topbar .btn-ghost { color: #fff; border-color: rgba(255,255,255,.5); }
+  .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; padding: .7rem 1rem; }
+  .topbar-title { grid-column: 2; justify-self: center; white-space: nowrap; }
+  .topbar-user { grid-column: 3; justify-self: end; max-width: 100%; min-width: 0; margin-left: 0; }
+  .topbar-user .user-badge { min-width: 0; flex: 0 1 auto; }
+  .menu-toggle { display: inline-flex; grid-column: 1; grid-row: 1; align-items: center; justify-content: center; justify-self: start; width: 42px; height: 42px; padding: 0; border: 1px solid rgba(255,255,255,.35); border-radius: 10px; background: rgba(255,255,255,.1); color: #fff; transition: background .16s ease, border-color .16s ease; }
+  .menu-toggle:hover { background: rgba(255,255,255,.2); border-color: rgba(255,255,255,.65); }
+  .menu-toggle svg { width: 21px; height: 21px; }
+  @media (min-width: 900px) {
+    .sidebar { top: 0; padding-top: 5rem; }
+    .topbar { z-index: 51; }
+    .content { transition: margin-left .22s ease; }
+    .shell.sidebar-collapsed .sidebar { transform: translateX(-105%); }
+    .shell.sidebar-collapsed .content { margin-left: 0; }
+  }
+  @media (max-width: 600px) {
+    .topbar { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; gap: .35rem .6rem; padding: .55rem .75rem; }
+    .topbar-title { grid-column: 1 / -1; grid-row: 1; }
+    .menu-toggle { grid-column: 1; grid-row: 2; width: 44px; height: 44px; }
+    .topbar-user { grid-column: 2; grid-row: 2; width: 100%; justify-content: flex-end; }
+    .topbar-user .user-badge { flex: 0 1 auto; }
+  }
   .sidebar { background: var(--sidebar-bg); border-color: var(--c-border); }
+  .sidebar-close { position: absolute; top: .6rem; right: .7rem; display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; padding: 0; border: 1px solid var(--c-border); border-radius: 10px; background: var(--surface-soft); color: var(--c-text); cursor: pointer; }
+  .sidebar-close svg { width: 20px; height: 20px; }
+  @media (min-width: 900px) { .sidebar-close { display: none; } }
   .nav-link { color: var(--c-text); }
   .nav-link:hover { background: var(--surface-hover); }
   .nav-link.active { background: var(--surface-soft); color: var(--c-primary); box-shadow: inset 3px 0 var(--brand-blue); }

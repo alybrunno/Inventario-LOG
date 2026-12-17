@@ -641,6 +641,57 @@ MIT License, Copyright (c) Harsha2lucky
   @media (prefers-reduced-motion: reduce) { .sidebar, .content, .nav-label, .sidebar-brand-copy, .sidebar-footer-label, .nav-link { transition-duration: .01ms !important; } }
 }
 
+@media screen {
+  .topbar { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto; gap: .75rem; min-height: 66px; }
+  .topbar-search { grid-column: 2; grid-row: 1; justify-self: center; display: flex; align-items: center; gap: .55rem; width: min(100%, 440px); min-width: 0; padding: .3rem .35rem .3rem .85rem; border: 1px solid var(--c-border); border-radius: 999px; background: var(--c-surface); color: var(--c-muted); }
+  .topbar-search svg { width: 18px; height: 18px; flex: 0 0 18px; }
+  .topbar-search input { flex: 1; width: 100%; min-width: 0; margin: 0; padding: .35rem 0; border: 0; outline: 0; background: transparent; color: var(--c-text); font-size: .85rem; }
+  .topbar-search:focus-within { outline: 2px solid var(--brand-blue); outline-offset: 2px; }
+  .topbar-search button { padding: .38rem .65rem; border: 0; border-radius: 999px; background: var(--surface-soft); color: var(--c-primary); font: inherit; font-size: .75rem; font-weight: 700; cursor: pointer; }
+  .topbar-user { grid-column: 3; grid-row: 1; width: auto; }
+  .theme-toggle, .topbar .theme-toggle, .login-theme .theme-toggle { position: relative; display: inline-flex; align-items: center; justify-content: flex-end; width: 104px; height: 40px; min-height: 40px; padding: 0 11px 0 42px; border: 1px solid var(--c-border); border-radius: 999px; background: var(--surface-soft); color: var(--c-text); font: inherit; font-size: .74rem; font-weight: 700; cursor: pointer; }
+  .theme-toggle-knob { position: absolute; left: 3px; top: 3px; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #ffdc79; color: #7a4a00; box-shadow: 0 2px 7px rgba(0, 0, 0, .16); transition: transform 240ms cubic-bezier(.2, .7, .2, 1), background 240ms ease; }
+  .theme-sun, .theme-moon { font-size: 20px; line-height: 1; }
+  .theme-moon { display: none; }
+  html[data-tema="escuro"] .theme-toggle { justify-content: flex-start; padding: 0 42px 0 11px; }
+  html[data-tema="escuro"] .theme-toggle-knob { transform: translateX(64px); background: #3483fa; color: #fff; }
+  html[data-tema="escuro"] .theme-sun { display: none; }
+  html[data-tema="escuro"] .theme-moon { display: inline; }
+  .sidebar-footer { flex-direction: column; align-items: stretch; gap: 6px; padding: 12px 0 0; }
+  .sidebar-account, .sidebar-logout { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 40px; padding: 2px 4px; }
+  .sidebar-avatar { flex: 0 0 36px; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 12px; background: var(--surface-soft); color: var(--c-primary); }
+  .sidebar-avatar svg, .sidebar-logout svg { width: 20px; height: 20px; flex: 0 0 20px; }
+  #user-badge { display: flex; flex-direction: column; min-width: 0; overflow: hidden; color: var(--c-text); text-overflow: ellipsis; font-size: .78rem; font-weight: 700; }
+  #user-badge small { overflow: hidden; color: var(--c-muted); font-size: .68rem; font-weight: 500; text-overflow: ellipsis; }
+  .sidebar-logout { width: 100%; padding-left: 12px; border: 0; border-radius: 12px; background: transparent; color: var(--c-muted); font: inherit; font-size: .8rem; font-weight: 700; text-align: left; cursor: pointer; }
+  .sidebar-logout:hover, .sidebar-logout:focus-visible { background: var(--surface-hover); color: var(--c-primary); }
+  @media (min-width: 900px) and (hover: hover) and (pointer: fine) {
+    .topbar { padding-left: 104px; transition: padding-left 280ms cubic-bezier(.2, .7, .2, 1); }
+    .shell.sidebar-collapsed:has(.sidebar:is(:hover, :focus-within)) .topbar { padding-left: 272px; }
+    .shell.sidebar-collapsed .sidebar:not(:hover):not(:focus-within) .sidebar-footer { align-items: center; }
+    .shell.sidebar-collapsed .sidebar:not(:hover):not(:focus-within) .sidebar-account, .shell.sidebar-collapsed .sidebar:not(:hover):not(:focus-within) .sidebar-logout { justify-content: center; width: 40px; padding: 0; }
+  }
+  @media (max-width: 600px) {
+    .topbar { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto; gap: .4rem; }
+    .menu-toggle { grid-column: 1; grid-row: 1; }
+    .topbar-search { grid-column: 2; }
+    .topbar-search button { font-size: 0; padding: 0; }
+    .topbar-search button::after { content: '↵'; font-size: 1rem; }
+    .topbar-user { grid-column: 3; grid-row: 1; }
+    .topbar .theme-toggle { width: 70px; padding-left: 36px; padding-right: 6px; font-size: .62rem; }
+    html[data-tema="escuro"] .topbar .theme-toggle { padding-left: 6px; padding-right: 36px; }
+    html[data-tema="escuro"] .topbar .theme-toggle-knob { transform: translateX(30px); }
+  }
+  .scan-manual input { flex: 1 1 auto; min-width: 0; }
+  .scan-manual button { flex: 0 0 auto; }
+  .camera-overlay { position: fixed; inset: 0; z-index: 150; width: 100vw; height: 100vh; height: 100dvh; overflow: hidden; background: #050b14; color: #fff; }
+  .camera-reader { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; }
+  .camera-reader video { width: 100% !important; height: 100% !important; object-fit: cover; }
+  .camera-close { position: absolute; top: max(1rem, env(safe-area-inset-top)); right: max(1rem, env(safe-area-inset-right)); z-index: 2; min-height: 44px; padding: .6rem 1rem; border: 1px solid rgba(255,255,255,.5); border-radius: 999px; background: rgba(5,12,24,.78); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+  .camera-feedback { position: absolute; bottom: max(1.5rem, env(safe-area-inset-bottom)); left: 50%; z-index: 2; max-width: calc(100% - 2rem); padding: .7rem 1rem; border-radius: 999px; background: rgba(5,12,24,.8); color: #fff; text-align: center; overflow-wrap: anywhere; transform: translateX(-50%); }
+  @media (prefers-reduced-motion: reduce) { .theme-toggle-knob, .topbar { transition-duration: .01ms !important; } }
+}
+
 /* ---------- Print: thermal receipt ---------- */
 @media print {
   body * { visibility: hidden; }

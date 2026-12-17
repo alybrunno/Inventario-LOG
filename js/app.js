@@ -5,6 +5,8 @@
   const { $, toast } = window.U;
 
   function showLogin() {
+    if (window.Scanner) Scanner.stop();
+    $('#package-search-input').value = '';
     $('#view-login').hidden = false;
     $('#shell').hidden = true;
     $('#content').innerHTML = '';
@@ -14,7 +16,8 @@
     $('#view-login').hidden = true;
     $('#shell').hidden = false;
     const badge = $('#user-badge');
-    badge.innerHTML = `${U.escapeHtml(user.nome)} <small>(${user.perfil})</small>`;
+    badge.innerHTML = `${U.escapeHtml(user.nome)} <small>(${U.escapeHtml(user.perfil)})</small>`;
+    badge.parentElement.title = `${user.nome} (${user.perfil})`;
     // Mostra os links "Usuários" e "Gerenciamento" apenas para supervisores.
     const isSup = user.perfil === 'supervisor';
     const navUsuarios = $('[data-route="usuarios"]');
@@ -76,7 +79,10 @@
               await DB.updateUsuario(user.uid, { nome, nome_auto: false });
               Auth.patchCurrent({ nome, nome_auto: false });
               const badge = $('#user-badge');
-              if (badge) badge.innerHTML = `${U.escapeHtml(nome)} <small>(${Auth.current().perfil})</small>`;
+              if (badge) {
+                badge.innerHTML = `${U.escapeHtml(nome)} <small>(${U.escapeHtml(Auth.current().perfil)})</small>`;
+                badge.parentElement.title = `${nome} (${Auth.current().perfil})`;
+              }
               window.__nomePromptOpen = false;
               toast('Nome salvo com sucesso.', 'ok');
               close();
@@ -198,6 +204,26 @@
     const msg = (err && (err.message || err.toString())) || '';
     return 'Erro ao entrar' + (code ? ' [' + code + ']' : '') + (msg ? ': ' + msg : '.');
   }
+
+  const packageSearch = $('#package-search');
+  const packageSearchInput = $('#package-search-input');
+  packageSearchInput.addEventListener('keydown', event => {
+    if (event.key === 'Enter') { event.preventDefault(); packageSearch.requestSubmit(); }
+  });
+  packageSearch.addEventListener('submit', event => {
+    event.preventDefault();
+    if (!Auth.current()) return;
+    const id = U.normalizeId(packageSearchInput.value);
+    if (!id || id.includes('/')) {
+      toast(!id ? 'Informe o ID do pacote.' : 'Informe um ID de pacote válido.', 'warn');
+      packageSearchInput.focus();
+      return;
+    }
+    packageSearchInput.value = id;
+    const route = 'pacote?id=' + encodeURIComponent(id);
+    if (location.hash === '#' + route) Router.navigate(route);
+    else location.hash = route;
+  });
 
   // Logout
   $('#logout-btn').addEventListener('click', async () => {

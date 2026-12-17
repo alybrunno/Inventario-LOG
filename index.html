@@ -9,7 +9,7 @@
     try { document.documentElement.dataset.tema = localStorage.getItem('inventariolog-tema') === 'escuro' ? 'escuro' : 'claro'; } catch (_) { document.documentElement.dataset.tema = 'claro'; }
     document.addEventListener('DOMContentLoaded', () => {
       const buttons = document.querySelectorAll('.theme-toggle');
-      const update = () => { const dark = document.documentElement.dataset.tema === 'escuro'; buttons.forEach(button => { button.setAttribute('aria-pressed', String(dark)); button.textContent = dark ? 'Tema: Escuro' : 'Tema: Claro'; }); };
+      const update = () => { const dark = document.documentElement.dataset.tema === 'escuro'; buttons.forEach(button => { button.setAttribute('aria-checked', String(dark)); button.querySelector('.theme-toggle-label').textContent = dark ? 'Escuro' : 'Claro'; }); };
       update();
       buttons.forEach(button => button.addEventListener('click', () => {
         const theme = document.documentElement.dataset.tema === 'escuro' ? 'claro' : 'escuro';
@@ -28,7 +28,7 @@
     <!-- Login view -->
     <section id="view-login" class="view view-login">
       <div class="login-card">
-        <div class="login-theme"><button type="button" class="theme-toggle" aria-label="Alternar tema" aria-pressed="false">Tema: Claro</button></div>
+        <div class="login-theme"><button type="button" class="theme-toggle" role="switch" aria-label="Tema escuro" aria-checked="false"><span class="theme-toggle-knob" aria-hidden="true"><span class="theme-sun">☀</span><span class="theme-moon">☾</span></span><span class="theme-toggle-label">Claro</span></button></div>
         <div class="login-brand">
           <div class="login-logo" aria-hidden="true">LOG</div>
           <span class="login-eyebrow">OPERAÇÃO · INVENTÁRIO</span>
@@ -63,11 +63,13 @@
     <div id="shell" class="shell" hidden>
       <header class="topbar">
         <button class="menu-toggle" id="menu-toggle" type="button" aria-label="Abrir menu" aria-controls="sidebar" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg></button>
-        <div class="topbar-title">Inventário LOG</div>
+        <form class="topbar-search" id="package-search" role="search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg>
+          <input id="package-search-input" type="search" aria-label="Pesquisar pacote por ID" placeholder="Pesquisar pacote por ID" autocomplete="off" />
+          <button type="submit" aria-label="Pesquisar pacote">Buscar</button>
+        </form>
         <div class="topbar-user">
-          <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Alternar tema" aria-pressed="false">Tema: Claro</button>
-          <span id="user-badge" class="user-badge"></span>
-          <button class="btn btn-ghost btn-sm" id="logout-btn">Sair</button>
+          <button type="button" class="theme-toggle" id="theme-toggle" role="switch" aria-label="Tema escuro" aria-checked="false"><span class="theme-toggle-knob" aria-hidden="true"><span class="theme-sun">☀</span><span class="theme-moon">☾</span></span><span class="theme-toggle-label">Claro</span></button>
         </div>
       </header>
 
@@ -90,7 +92,10 @@
           <a class="nav-link" role="link" data-route="usuarios" data-tooltip="Usuários" tabindex="0" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6M17 14a5 5 0 0 1 4 5v1"/></svg><span class="nav-label">Usuários</span></a>
           <a class="nav-link" role="link" data-route="gerenciamento" data-tooltip="Gerenciamento" tabindex="0" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 4h4M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg><span class="nav-label">Gerenciamento</span></a>
         </div>
-        <div class="sidebar-footer"><span class="sidebar-footer-dot"></span><span class="sidebar-footer-label">Painel de operações</span></div>
+        <div class="sidebar-footer">
+          <div class="sidebar-account"><span class="sidebar-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg></span><span id="user-badge" class="sidebar-footer-label"></span></div>
+          <button class="sidebar-logout" id="logout-btn" type="button" title="Sair" aria-label="Sair"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H5v16h5M14 8l4 4-4 4M8 12h10"/></svg><span class="sidebar-footer-label">Sair</span></button>
+        </div>
       </nav>
       <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
 

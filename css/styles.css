@@ -342,14 +342,14 @@ td.row-actions { display: flex; gap: .4rem; flex-wrap: wrap; }
 }
 
 /* ---------- Desktop ---------- */
-@media (min-width: 900px) {
+@media (min-width: 900px) and (hover: hover) and (pointer: fine) {
   .menu-toggle { display: none; }
   .sidebar { transform: translateX(0); box-shadow: none; border-right: 1px solid var(--c-border); }
   .sidebar-backdrop { display: none !important; }
   .content { margin-left: var(--sidebar-w); max-width: none; padding: 1.4rem 2rem; }
   .topbar { padding-left: calc(var(--sidebar-w) + 1rem); }
-  .stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+@media (min-width: 900px) { .stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 
 /*
 From Uiverse.io by Harsha2lucky - https://uiverse.io/Harsha2lucky/dangerous-mouse-44
@@ -445,9 +445,9 @@ MIT License, Copyright (c) Harsha2lucky
   .dashboard-legend { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .45rem .8rem; margin-top: 1.2rem; }
   .dashboard-legend-item { display: flex; align-items: center; gap: .55rem; min-width: 0; min-height: 46px; padding: .5rem .6rem; border: 0; border-radius: 9px; background: transparent; color: inherit; text-align: left; font: inherit; }
   .dashboard-legend-item:hover { background: #eef3f8; }
-  .dashboard-legend-dot { width: 10px; height: 10px; flex: 0 0 10px; border-radius: 50%; }
-  .dashboard-legend-label { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: .82rem; }
-  .dashboard-legend-item .num { font-size: .9rem; font-variant-numeric: tabular-nums; }
+  .dashboard-legend-dot { width: 13px; height: 13px; flex: 0 0 13px; border-radius: 50%; }
+  .dashboard-legend-label { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: .92rem; }
+  .dashboard-legend-item .num { font-size: 1rem; font-variant-numeric: tabular-nums; }
   @media (max-width: 800px) { .dashboard-legend { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 600px) {
     .theme-toggle { min-height: 44px; font-size: .75rem; padding: .35rem .5rem; }
@@ -525,7 +525,7 @@ MIT License, Copyright (c) Harsha2lucky
   .menu-toggle { display: inline-flex; grid-column: 1; grid-row: 1; align-items: center; justify-content: center; justify-self: start; width: 42px; height: 42px; padding: 0; border: 1px solid rgba(255,255,255,.35); border-radius: 10px; background: rgba(255,255,255,.1); color: #fff; transition: background .16s ease, border-color .16s ease; }
   .menu-toggle:hover { background: rgba(255,255,255,.2); border-color: rgba(255,255,255,.65); }
   .menu-toggle svg { width: 21px; height: 21px; }
-  @media (min-width: 900px) {
+  @media (min-width: 900px) and (hover: hover) and (pointer: fine) {
     .sidebar { top: 0; padding-top: 5rem; }
     .topbar { z-index: 51; }
     .content { transition: margin-left .22s ease; }
@@ -542,7 +542,7 @@ MIT License, Copyright (c) Harsha2lucky
   .sidebar { background: var(--sidebar-bg); border-color: var(--c-border); }
   .sidebar-close { position: absolute; top: .6rem; right: .7rem; display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; padding: 0; border: 1px solid var(--c-border); border-radius: 10px; background: var(--surface-soft); color: var(--c-text); cursor: pointer; }
   .sidebar-close svg { width: 20px; height: 20px; }
-  @media (min-width: 900px) { .sidebar-close { display: none; } }
+  @media (min-width: 900px) and (hover: hover) and (pointer: fine) { .sidebar-close { display: none; } }
   .nav-link { color: var(--c-text); }
   .nav-link:hover { background: var(--surface-hover); }
   .nav-link.active { background: var(--surface-soft); color: var(--c-primary); box-shadow: inset 3px 0 var(--brand-blue); }
@@ -587,9 +587,14 @@ MIT License, Copyright (c) Harsha2lucky
 }
 
 @media screen {
+  .topbar { background: var(--c-bg); color: var(--c-text); border-bottom: 1px solid var(--c-border); box-shadow: none; }
+  .topbar-title { font-weight: 750; letter-spacing: -.025em; }
+  .topbar .btn-ghost, .topbar .theme-toggle, .topbar .menu-toggle { color: var(--c-text); background: var(--c-surface); border-color: var(--c-border); }
+  .topbar .menu-toggle:hover { background: var(--surface-hover); border-color: var(--c-border); }
+  .topbar .user-badge { color: var(--c-muted); background: var(--surface-soft); }
   .sidebar {
     top: 12px; left: 12px; bottom: 12px; z-index: 60;
-    display: flex; flex-direction: column; width: 240px; padding: 12px;
+    display: flex; flex-direction: column; width: min(240px, calc(100vw - 24px)); padding: 12px;
     border: 1px solid var(--c-border); border-radius: 24px;
     background: var(--sidebar-bg); box-shadow: var(--shadow-lg);
     overflow: visible; transform: translateX(calc(-100% - 24px));
@@ -597,11 +602,11 @@ MIT License, Copyright (c) Harsha2lucky
   }
   .sidebar.open { transform: translateX(0); }
   .sidebar-brand { display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 0 4px 10px; margin-bottom: 9px; border-bottom: 1px solid var(--c-border); }
-  .sidebar-brand-mark { flex: 0 0 38px; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 13px; background: var(--button-primary); color: #fff; }
-  .sidebar-brand-mark svg { width: 22px; height: 22px; }
+  .sidebar-brand-mark { flex: 0 0 38px; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 13px; background: #fff; }
+  .sidebar-brand-mark img { width: 31px; height: 31px; object-fit: contain; }
   .sidebar-brand-copy { display: flex; flex-direction: column; min-width: 0; white-space: nowrap; line-height: 1.2; color: var(--c-text); }
   .sidebar-brand-copy strong { font-size: .91rem; letter-spacing: -.02em; }
-  .sidebar-brand-copy small { margin-top: 3px; color: var(--c-muted); font-size: .61rem; font-weight: 700; letter-spacing: .13em; }
+  .sidebar-brand-copy small { margin-top: 3px; color: var(--c-muted); font-size: .65rem; font-weight: 600; letter-spacing: 0; }
   .sidebar-close { top: 17px; right: 13px; width: 38px; height: 38px; border-radius: 12px; }
   .sidebar-links { display: flex; flex-direction: column; gap: 3px; }
   .nav-link { position: relative; display: flex; align-items: center; gap: 13px; min-height: 41px; margin: 0; padding: 0 12px; border-radius: 13px; color: var(--c-muted); font-size: .86rem; font-weight: 600; white-space: nowrap; cursor: pointer; transition: color 180ms ease, background 180ms ease, box-shadow 180ms ease; }
@@ -614,27 +619,26 @@ MIT License, Copyright (c) Harsha2lucky
   .sidebar-tooltip { display: none; }
   .sidebar-footer { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: auto; padding: 12px 12px 2px; border-top: 1px solid var(--c-border); color: var(--c-muted); font-size: .72rem; font-weight: 600; white-space: nowrap; }
   .sidebar-footer-dot { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--brand-blue); }
-  @media (min-width: 900px) {
-    .sidebar { top: 76px; transform: none; }
-    .content { margin-left: 264px; transition: margin-left 280ms cubic-bezier(.2, .7, .2, 1); }
+  @media (min-width: 900px) and (hover: hover) and (pointer: fine) {
+    .menu-toggle { display: none; }
+    .sidebar { top: 12px; width: 72px; transform: none; }
+    .content, .shell.sidebar-collapsed .content { margin-left: 96px; transition: margin-left 280ms cubic-bezier(.2, .7, .2, 1); }
+    .shell.sidebar-collapsed:has(.sidebar:is(:hover, :focus-within)) .content { margin-left: 264px; }
     .shell.sidebar-collapsed .sidebar { width: 72px; transform: none; }
-    .shell.sidebar-collapsed .content { margin-left: 96px; }
-    .shell.sidebar-collapsed .sidebar-brand { justify-content: center; padding-left: 0; padding-right: 0; }
-    .shell.sidebar-collapsed .sidebar-brand-copy, .shell.sidebar-collapsed .nav-label, .shell.sidebar-collapsed .sidebar-footer-label { position: absolute; width: 0; overflow: hidden; opacity: 0; transform: translateX(-8px); pointer-events: none; }
-    .shell.sidebar-collapsed .nav-link { justify-content: center; padding: 0; }
-    .shell.sidebar-collapsed .nav-link.active { border-radius: 50%; }
-    .shell.sidebar-collapsed .nav-link.active::before { display: none; }
-    .shell.sidebar-collapsed .sidebar-footer { justify-content: center; padding-left: 0; padding-right: 0; }
-    .sidebar-tooltip { display: block; position: fixed; z-index: 65; padding: 8px 11px; border-radius: 9px; background: var(--header-bg); color: #fff; box-shadow: var(--shadow-lg); font-size: .76rem; font-weight: 600; white-space: nowrap; opacity: 0; visibility: hidden; pointer-events: none; transform: translate(-5px, -50%); transition: opacity 160ms ease, transform 160ms ease, visibility 160ms; }
-    .sidebar-tooltip.visible { opacity: 1; visibility: visible; transform: translate(0, -50%); }
+    .shell.sidebar-collapsed .sidebar:is(:hover, :focus-within) { width: 240px; }
+    .shell.sidebar-collapsed .sidebar:not(:hover):not(:focus-within) .sidebar-brand { justify-content: center; padding-left: 0; padding-right: 0; }
+    .shell.sidebar-collapsed .sidebar:not(:hover):not(:focus-within) :is(.sidebar-brand-copy, .nav-label, .sidebar-footer-label) { position: absolute; width: 0; overflow: hidden; opacity: 0; transform: translateX(-8px); pointer-events: none; }
+    .shell.sidebar-collapsed .sidebar:not(:hover):not(:focus-within) .nav-link { justify-content: center; padding: 0; }
+    .shell.sidebar-collapsed .sidebar:not(:hover):not(:focus-within) .nav-link.active { border-radius: 50%; }
+    .shell.sidebar-collapsed .sidebar:not(:hover):not(:focus-within) .nav-link.active::before { display: none; }
+    .shell.sidebar-collapsed .sidebar:not(:hover):not(:focus-within) .sidebar-footer { justify-content: center; padding-left: 0; padding-right: 0; }
   }
-  @media (max-width: 899px) { .sidebar { width: min(240px, calc(100vw - 24px)); } }
   @media (max-height: 690px) {
     .sidebar { overflow-y: auto; }
     .sidebar-links { gap: 1px; }
     .nav-link { min-height: 37px; }
   }
-  @media (prefers-reduced-motion: reduce) { .sidebar, .content, .nav-label, .sidebar-brand-copy, .sidebar-footer-label, .nav-link, .sidebar-tooltip { transition-duration: .01ms !important; } }
+  @media (prefers-reduced-motion: reduce) { .sidebar, .content, .nav-label, .sidebar-brand-copy, .sidebar-footer-label, .nav-link { transition-duration: .01ms !important; } }
 }
 
 /* ---------- Print: thermal receipt ---------- */

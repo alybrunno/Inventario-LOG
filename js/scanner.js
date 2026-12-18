@@ -7,8 +7,6 @@
   const { el, toast, beep, normalizeId } = window.U;
 
   let session = null;
-  let lastCode = '';
-  let lastTime = 0;
 
   function supported() {
     return typeof Html5Qrcode !== 'undefined' &&
@@ -22,7 +20,8 @@
     const addBtn = el('button', { class: 'btn btn-primary', text: 'OK' });
     const submitManual = () => {
       const value = normalizeId(input.value);
-      if (value) { onScan(value); input.value = ''; input.focus(); }
+      onScan(value);
+      if (value) { input.value = ''; input.focus(); }
     };
     addBtn.addEventListener('click', submitManual);
     input.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); submitManual(); } });
@@ -56,21 +55,20 @@
       closeBtn.focus();
       closeBtn.addEventListener('click', () => stop());
       overlay.addEventListener('keydown', event => { if (event.key === 'Escape') { event.stopPropagation(); stop(); } });
-      const handleDecoded = decoded => {
+      const handleDecoded = async decoded => {
         if (active.ending) return;
         const code = normalizeId(decoded);
-        const time = Date.now();
-        if (code === lastCode && (time - lastTime) < 1500) return;
-        lastCode = code; lastTime = time;
         feedback.textContent = 'Leitura: ' + code;
         beep(true);
-        onScan(code);
+        stop();
+        await active.stopPromise;
+        if (container.isConnected) onScan(code);
       };
       try {
         active.instance = new Html5Qrcode('reader', { verbose: false });
         active.startPromise = active.instance.start(
           { facingMode: 'environment' },
-          { fps: 12, qrbox: { width: 260, height: 160 }, aspectRatio: 1.4, formatsToSupport: undefined },
+          { fps: 12, qrbox: (width, height) => ({ width: Math.floor(width * 0.88), height: Math.floor(Math.min(width * 0.4, height * 0.8)) }), aspectRatio: 1.4, formatsToSupport: undefined },
           handleDecoded,
           () => {}
         ).then(() => { active.running = true; });
@@ -108,7 +106,6 @@
       }
       active.overlay.remove();
       if (session === active) session = null;
-      lastCode = ''; lastTime = 0;
     })();
     return active.running ? active.stopPromise : undefined;
   }

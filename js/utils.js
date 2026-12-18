@@ -333,12 +333,17 @@
   // ---- Misc ----
   function uid(prefix = '') { return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
   function normalizeId(id) { return String(id || '').trim(); }
+  function extrairIdRegistro(valor) {
+    const texto = String(valor ?? '');
+    const campoId = texto.match(/(?:^|[^a-z0-9_])['"]?id['"]?[\s'"=:^Çç,{}\[\]-]*(\d{11,})/i);
+    return campoId ? campoId[1] : (texto.match(/\d{11,}/) || [])[0] || '';
+  }
   function debounce(fn, ms = 300) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 
   window.U = {
     STATUS, STATUS_ORDER, FINALIZADOS, STATUS_CLASS, normalizarStatus, statusBadge, tentativasRealizadas,
     el, $, $$, escapeHtml, MOTIVOS, motivoOptions, toast, modal, confirmDialog,
     extractCity, todayISO, parseDateFlexible, daysBetween, fmtDate, fmtDateTime,
-    parseCSV, pacoteCampos, pacoteLink, pacoteDetalhes, enriquecerPacotes, beep, uid, normalizeId, debounce
+    parseCSV, pacoteCampos, pacoteLink, pacoteDetalhes, enriquecerPacotes, beep, uid, normalizeId, extrairIdRegistro, debounce
   };
 })();

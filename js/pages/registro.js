@@ -2,7 +2,7 @@
    pages/registro.js — Fluxo 2: Registro Físico (conferência)
    ============================================================ */
 (function () {
-  const { el, $, toast, beep, statusBadge, escapeHtml, confirmDialog, normalizeId } = window.U;
+  const { el, $, toast, beep, statusBadge, escapeHtml, confirmDialog, extrairIdRegistro } = window.U;
   const S = window.U.STATUS;
   const CIDADES = [
     'Agrestina', 'Altinho', 'Ameixas', 'Barra de Guabiraba', 'Bezerros', 'Belo Jardim',
@@ -56,15 +56,14 @@
 
   async function onScan(id, container) {
     if (salvando) { toast('Aguarde a confirmação em andamento.', 'warn'); return; }
-    id = normalizeId(id);
-    if (!id) return;
+    id = extrairIdRegistro(id);
+    if (!id) { beep(false); toast('Informe um ID com pelo menos 11 dígitos numéricos.', 'warn'); return; }
     let pacote = await DB.getPacote(id);
     const formArea = $('#form-area', container);
 
     if (!pacote) {
-      // RN: pacote inexistente → alerta e permite criar manualmente
       beep(false);
-      const ok = await confirmDialog(`Pacote ${id} não existe no inventário (não veio em CSV). Deseja criar o registro físico manualmente?`, { title: 'Pacote não encontrado' });
+      const ok = await confirmDialog(`Pacote ${id} não existe no inventário. Deseja registrar pacote não existente no inventário?`, { title: 'Pacote não encontrado' });
       if (!ok) return;
       pacote = { id, id_pacote: id, status: null, motivo_sistematico: '', motorista: '', _novo: true };
     }

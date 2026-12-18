@@ -42,7 +42,7 @@
       </div>
     `;
 
-    Scanner.mount($('#scanner-mount', container), (id, isCurrent) => onScan(id, container, isCurrent));
+    Scanner.mount($('#scanner-mount', container), (id, isCurrent, signal) => onScan(id, container, isCurrent, signal));
     $('#gerar-comprovante', container).addEventListener('click', () => gerarComprovante(container));
     $('#nova-sessao', container).addEventListener('click', () => {
       if (salvando) { toast('Aguarde a confirmação em andamento.', 'warn'); return; }
@@ -54,7 +54,7 @@
     renderSessao(container);
   }
 
-  async function onScan(id, container, isCurrent) {
+  async function onScan(id, container, isCurrent, signal) {
     if (salvando) { toast('Aguarde a confirmação em andamento.', 'warn'); return; }
     id = extrairIdRegistro(id);
     if (!id) { beep(false); toast('Informe um ID com pelo menos 11 dígitos numéricos.', 'warn'); return; }
@@ -69,7 +69,7 @@
 
     if (!pacote) {
       beep(false);
-      const ok = await confirmDialog(`Pacote ${id} não existe no inventário. Deseja registrar pacote não existente no inventário?`, { title: 'Pacote não encontrado' });
+      const ok = await confirmDialog(`Pacote ${id} não existe no inventário. Deseja registrar pacote não existente no inventário?`, { title: 'Pacote não encontrado', signal });
       if (!ok || !isCurrent()) return;
       pacote = { id, id_pacote: id, status: null, motivo_sistematico: '', motorista: '', _novo: true };
     }
@@ -152,13 +152,15 @@
     if (seletorStatus && !statusAnterior) { toast('Informe o status anterior.', 'warn'); return; }
     if (salvando || form._concluido) return;
     const pendente = form._registroPendente || { extra, operador, statusAnterior, comprovante: { id: DB.novoIdComprovante(), sessao_id: sessaoId } };
+    const finishSaving = Scanner.startSaving();
+    if (!finishSaving) return;
     form._registroPendente = pendente;
     form.querySelectorAll('input, select').forEach(campo => { campo.disabled = true; });
     salvando = true;
     let resultado;
     try { resultado = await DB.registrarFisico(pacote.id, pendente.extra, pendente.operador, pendente.statusAnterior, pendente.comprovante); }
     catch (e) { toast('Não foi possível confirmar registro e comprovante. Tente novamente com os mesmos dados ou consulte Históricos: ' + (e.message || e), 'error', 9000); return; }
-    finally { salvando = false; }
+    finally { salvando = false; finishSaving(); }
     form._concluido = true;
     if (pendente.comprovante.sessao_id !== sessaoId || form.isConnected === false) return;
 

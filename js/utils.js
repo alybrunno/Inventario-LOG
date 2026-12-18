@@ -124,16 +124,24 @@
   }
 
   // ---- Modal ----
-  function modal({ title, body, actions, wide, listLayout = false }) {
+  function modal({ title, body, actions, wide, listLayout = false, onClose, canClose }) {
     const root = document.getElementById('modal-root');
     const overlay = el('div', { class: 'modal-overlay' });
     const box = el('div', { class: 'modal' + (wide ? ' modal-wide' : '') + (listLayout ? ' modal-list' : '') });
-    const close = () => overlay.remove();
+    let closed = false;
+    let observer;
+    const finishClose = () => {
+      if (closed) return;
+      closed = true;
+      if (observer) observer.disconnect();
+      if (onClose) onClose();
+    };
+    const close = () => { overlay.remove(); finishClose(); };
     const header = listLayout ? el('div', { class: 'modal-list-header' }) : box;
     if (title) header.appendChild(el('h3', { text: title }));
     if (listLayout) {
       const closeButton = el('button', { class: 'btn btn-ghost btn-sm modal-list-close', type: 'button', 'aria-label': 'Fechar lista', text: '✕ Fechar' });
-      closeButton.addEventListener('click', close);
+      closeButton.addEventListener('click', () => { if (!canClose || canClose()) close(); });
       header.appendChild(closeButton);
       box.appendChild(header);
     }
@@ -144,28 +152,45 @@
     const actionsNode = el('div', { class: 'modal-actions' });
     (actions || [{ label: 'Fechar', class: 'btn-ghost' }]).forEach(a => {
       const b = el('button', { class: 'btn ' + (a.class || 'btn-ghost'), text: a.label });
-      b.addEventListener('click', () => { if (!a.onClick || a.onClick(close) !== false) { if (a.keepOpen !== true) close(); } });
+      b.addEventListener('click', () => { if (canClose && !canClose()) return; if (!a.onClick || a.onClick(close) !== false) { if (a.keepOpen !== true) close(); } });
       actionsNode.appendChild(b);
     });
     if (listLayout) header.appendChild(actionsNode);
     box.appendChild(bodyNode);
     if (!listLayout) box.appendChild(actionsNode);
     overlay.appendChild(box);
-    overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
+    overlay.addEventListener('click', e => { if (e.target === overlay && (!canClose || canClose())) close(); });
     root.appendChild(overlay);
-    return { close, box, bodyNode };
+    if (onClose) {
+      observer = new MutationObserver(() => { if (!overlay.isConnected) finishClose(); });
+      observer.observe(document, { childList: true, subtree: true });
+    }
+    return { close, box, bodyNode, overlay };
   }
 
-  function confirmDialog(message, { title = 'Confirmar', danger = false } = {}) {
+  function confirmDialog(message, { title = 'Confirmar', danger = false, signal } = {}) {
     return new Promise(resolve => {
-      modal({
+      if (signal && signal.aborted) { resolve(false); return; }
+      let dialog;
+      const onAbort = () => dialog.close();
+      const onKey = event => {
+        if (event.key === 'Escape' && document.querySelector('#modal-root .modal-overlay:last-child') === dialog.overlay) {
+          event.preventDefault();
+          event.stopPropagation();
+          dialog.close();
+        }
+      };
+      dialog = modal({
         title,
         body: `<p>${escapeHtml(message)}</p>`,
+        onClose: () => { document.removeEventListener('keydown', onKey); if (signal) signal.removeEventListener('abort', onAbort); resolve(false); },
         actions: [
           { label: 'Cancelar', class: 'btn-ghost', onClick: () => resolve(false) },
           { label: 'Confirmar', class: danger ? 'btn-danger' : 'btn-primary', onClick: () => resolve(true) }
         ]
       });
+      document.addEventListener('keydown', onKey);
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
     });
   }
 

@@ -58,36 +58,45 @@
         item.appendChild(remover); area.appendChild(item);
       });
     }
-    Scanner.mount($('#amb-scanner', body), async valor => {
+    let leituraAtiva = null;
+    Scanner.mount($('#amb-scanner', body), async (valor, isCurrent, signal) => {
       const pacoteId = normalizeId(valor);
       if (pendente || ocupada) return;
       if (pacotes.has(pacoteId)) { toast('Pacote já incluído.', 'warn'); beep(false); return; }
       ocupada = true;
+      const leitura = {};
+      leituraAtiva = leitura;
+      const liberar = () => { if (leituraAtiva === leitura) { leituraAtiva = null; ocupada = false; } };
+      signal.addEventListener('abort', liberar, { once: true });
       try {
         const pacote = await DB.getPacote(pacoteId);
+        if (!isCurrent()) return;
         if (!pacote) throw new Error('Pacote não cadastrado.');
         if (pacote.reserva_ativa) throw new Error('Pacote já reservado em outro grupo.');
         if (U.FINALIZADOS.includes(pacote.status)) throw new Error('Pacote já finalizado.');
         const abertas = await DB.listDevolucoes('aberta');
+        if (!isCurrent()) return;
         if (abertas.some(dev => (dev.pacotes || []).includes(pacoteId))) throw new Error('Pacote pertence a uma devolução aberta.');
         const tentativas = U.tentativasRealizadas(pacote);
         pacotes.set(pacoteId, pacote); desenhar();
         if (tentativas >= 3) { beep(false); toast('Atenção: este pacote deveria ir para devolução. A inclusão é permitida como exceção.', 'warn', 7000); }
         else beep(true);
-      } catch (e) { beep(false); toast(e.message || String(e), 'error'); }
-      finally { ocupada = false; }
+      } catch (e) { if (isCurrent()) { beep(false); toast(e.message || String(e), 'error'); } }
+      finally { signal.removeEventListener('abort', liberar); liberar(); }
     });
     desenhar();
-    U.modal({ title: 'Nova Ambulância', body, wide: true, actions: [
+    U.modal({ title: 'Nova Ambulância', body, wide: true, canClose: () => !Scanner.isSaving(), actions: [
       { label: 'Cancelar', class: 'btn-ghost', onClick: () => Scanner.stop() },
       { label: 'Criar Ambulância', class: 'btn-primary', keepOpen: true, onClick: async close => {
         if (ocupada) return false;
         if (!pendente) pendente = { id, nome: $('#amb-nome', body).value.trim(), motorista: $('#amb-motorista', body).value.trim(), data_saida: $('#amb-data', body).value, pacotes: [...pacotes.keys()] };
         if (!pendente.nome || !pendente.motorista || !pendente.data_saida || !pendente.pacotes.length) { pendente = null; toast('Informe nome, motorista, data de saída e pacotes.', 'warn'); return false; }
+        const finishSaving = Scanner.startSaving();
+        if (!finishSaving) return false;
         ocupada = true;
         try { await DB.criarAmbulancia(pendente, Auth.current()); await Scanner.stop(); close(); toast('Ambulância criada; pacotes aguardam retirada.', 'ok'); await listar(container); }
         catch (e) { toast('Não foi possível criar. Tente novamente com os mesmos dados ou consulte a lista: ' + (e.message || e), 'error', 9000); }
-        finally { ocupada = false; }
+        finally { ocupada = false; finishSaving(); }
         return false;
       } }
     ] });
@@ -110,21 +119,26 @@
       conferidos.add(pacoteId); beep(true); desenhar();
     });
     let ocupada = false;
-    U.modal({ title: 'Ambulância — ' + grupo.nome, body, wide: true, actions: [
+    U.modal({ title: 'Ambulância — ' + grupo.nome, body, wide: true, canClose: () => !Scanner.isSaving(), actions: [
       { label: 'Fechar', class: 'btn-ghost', onClick: () => Scanner.stop() },
       ...(grupo.status === 'expedida' ? [] : [{ label: aberto ? 'Finalizar conferência' : 'Retomar finalização', class: 'btn-primary', keepOpen: true, onClick: async close => {
         if (ocupada) return false;
         ocupada = true;
+        let finishSaving;
         try {
           if (aberto) {
             const faltantes = ids.filter(pacoteId => !conferidos.has(pacoteId));
             if (faltantes.length && !await confirmDialog(`Finalizar com ${faltantes.length} pacote(s) faltante(s): ${faltantes.join(', ')}? Eles serão liberados e marcados como faltantes.`, { title: 'Confirmar faltantes' })) return false;
+            finishSaving = Scanner.startSaving();
+            if (!finishSaving) return false;
             await DB.congelarAmbulancia(grupo.id, [...conferidos], Auth.current(), faltantes.length > 0);
           }
+          if (!finishSaving) finishSaving = Scanner.startSaving();
+          if (!finishSaving) return false;
           await DB.finalizarAmbulancia(grupo.id);
           await Scanner.stop(); close(); toast('Ambulância expedida.', 'ok'); await listar(container);
         } catch (e) { await Scanner.stop(); close(); toast('Não foi possível concluir. Consulte a lista e retome se estiver pendente: ' + (e.message || e), 'error', 9000); await listar(container); }
-        finally { ocupada = false; }
+        finally { ocupada = false; if (finishSaving) finishSaving(); }
         return false;
       } }])
     ] });

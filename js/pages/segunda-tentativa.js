@@ -14,7 +14,7 @@
       <div class="card"><h3>Saída para nova tentativa</h3><div id="segunda-form"><p class="empty">Bipe um pacote No Piso para começar.</p></div></div></div>
       <div class="card"><h3>Enviados nesta sessão <span class="pill-count" id="segunda-count">0</span></h3><div id="segunda-list"><p class="empty">Nenhum pacote enviado ainda.</p></div></div>`;
 
-    Scanner.mount($('#segunda-scanner', container), async id => {
+    Scanner.mount($('#segunda-scanner', container), async (id, isCurrent) => {
       id = normalizeId(id);
       if (!id) return;
       const atual = ++sequencia;
@@ -22,7 +22,7 @@
       area.innerHTML = '<p class="empty">Consultando pacote...</p>';
       try {
         const pacote = await DB.getPacote(id);
-        if (atual !== sequencia) return;
+        if (atual !== sequencia || !isCurrent()) return;
         if (!pacote) {
           area.innerHTML = '<p>Pacote não encontrado.</p>';
           beep(false);
@@ -59,6 +59,8 @@
           event.preventDefault();
           const botao = form.querySelector('button');
           if (botao.disabled) return;
+          const finishSaving = Scanner.startSaving();
+          if (!finishSaving) return;
           botao.disabled = true;
           try {
             const salvo = await DB.registrarTentativa(id, { tentativa_numero: numero, motorista: $('#segunda-motorista', form).value, data_rota: $('#segunda-data', form).value, transportadora: $('#segunda-transp', form).value, rota: $('#segunda-rota', form).value, observacao: $('#segunda-observacao', form).value }, Auth.current());
@@ -75,10 +77,10 @@
             if (atual === sequencia) area.innerHTML = '<p class="empty">Bipe o próximo pacote.</p>';
             beep(true); toast(`Pacote ${id} enviado para ${numero}ª tentativa.`, 'ok');
           } catch (e) { beep(false); toast('Erro ao registrar saída: ' + (e.message || e), 'error'); }
-          finally { botao.disabled = false; }
+          finally { botao.disabled = false; finishSaving(); }
         });
       } catch (e) {
-        if (atual === sequencia) area.innerHTML = `<p>Erro ao consultar pacote: ${escapeHtml(e.message || e)}</p>`;
+        if (atual === sequencia && isCurrent()) area.innerHTML = `<p>Erro ao consultar pacote: ${escapeHtml(e.message || e)}</p>`;
       }
     });
   }

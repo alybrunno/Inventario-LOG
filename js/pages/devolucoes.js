@@ -76,6 +76,27 @@
     });
   }
 
+  async function atualizarListaAposGravacao(container) {
+    try {
+      await listar(container);
+    } catch (error) {
+      console.error('Falha ao atualizar a lista após gravação:', error);
+      if (!container.isConnected) return;
+      toast('Gravação concluída, mas a lista não foi atualizada. Atualize a lista; não repita a gravação.', 'warn', 9000);
+      const list = $('#dev-list', container);
+      if (!list) return;
+      list.innerHTML = '';
+      list.appendChild(el('p', { class: 'muted', text: 'Gravação concluída. A lista não foi atualizada.' }));
+      const retry = el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: 'Atualizar lista' });
+      retry.addEventListener('click', async () => {
+        retry.disabled = true;
+        await atualizarListaAposGravacao(container);
+        retry.disabled = false;
+      });
+      list.appendChild(retry);
+    }
+  }
+
   // -------- Etapa A: criação (noite) --------
   async function criarDevolucao(container, existingId) {
     let devId = existingId;
@@ -96,6 +117,7 @@
     `;
     const m = U.modal({
       title: existingId ? 'Adicionar pacotes — ' + existingId : 'Nova Devolução',
+      canClose: () => !Scanner.isSaving(),
       body,
       actions: [
         { label: 'Fechar', class: 'btn-ghost' },
@@ -123,14 +145,17 @@
     };
     renderIncluidos();
 
-    Scanner.mount($('#dev-scanner', body), async (id) => {
+    Scanner.mount($('#dev-scanner', body), async (id, isCurrent) => {
       id = normalizeId(id);
       if (!id) return;
       if (incluidos.includes(id)) { toast('Pacote já incluído.', 'warn'); beep(false); return; }
       const pacote = await DB.getPacote(id);
+      if (!isCurrent()) return;
       if (!pacote) { toast(`Pacote ${id} não existe no inventário.`, 'error'); beep(false); return; }
       if (pacote.reserva_ativa) { toast('Pacote reservado em outro grupo.', 'error'); beep(false); return; }
-      detalhesPacotes.set(id, (await U.enriquecerPacotes([pacote]))[0]);
+      const [detalhe] = await U.enriquecerPacotes([pacote]);
+      if (!isCurrent()) return;
+      detalhesPacotes.set(id, detalhe);
       incluidos.push(id);
       beep(true);
       renderIncluidos();
@@ -138,25 +163,29 @@
 
     async function salvar() {
       if (!incluidos.length) { toast('Adicione ao menos um pacote.', 'warn'); return; }
-      const operador = Auth.current();
-      if (!devId) {
-        devId = await DB.createDevolucao({ operador_criacao: operador ? operador.uid : null, pacotes: incluidos });
-      } else {
-        const removidos = [...jaIncluidos].filter(id => !incluidos.includes(id));
-        for (const id of removidos) {
-          await DB.removerPacoteDevolucao(devId, id, operador);
-          jaIncluidos.delete(id);
+      const finishSaving = Scanner.startSaving();
+      if (!finishSaving) return false;
+      try {
+        const operador = Auth.current();
+        if (!devId) {
+          devId = await DB.createDevolucao({ operador_criacao: operador ? operador.uid : null, pacotes: incluidos });
+        } else {
+          const removidos = [...jaIncluidos].filter(id => !incluidos.includes(id));
+          for (const id of removidos) {
+            await DB.removerPacoteDevolucao(devId, id, operador);
+            jaIncluidos.delete(id);
+          }
+          const novos = incluidos.filter(id => !jaIncluidos.has(id));
+          if (novos.length) {
+            await DB.adicionarPacotesDevolucao(devId, novos, operador ? operador.uid : null);
+            novos.forEach(id => jaIncluidos.add(id));
+          }
         }
-        const novos = incluidos.filter(id => !jaIncluidos.has(id));
-        if (novos.length) {
-          await DB.adicionarPacotesDevolucao(devId, novos, operador ? operador.uid : null);
-          novos.forEach(id => jaIncluidos.add(id));
-        }
-      }
-      await Scanner.stop();
-      toast(`Devolução ${devId} salva com ${incluidos.length} pacotes.`, 'ok');
-      await listar(container);
-      return true;
+        await Scanner.stop();
+        toast(`Devolução ${devId} salva com ${incluidos.length} pacotes.`, 'ok');
+        await atualizarListaAposGravacao(container);
+        return true;
+      } finally { finishSaving(); }
     }
   }
 
@@ -181,12 +210,18 @@
     `;
     U.modal({
       title: 'Conferir Devolução — ' + devId,
+      canClose: () => !Scanner.isSaving(),
       body,
       actions: [
         { label: 'Cancelar', class: 'btn-ghost', onClick: () => { Scanner.stop(); } },
         { label: 'Concluir Conferência', class: 'btn-primary', keepOpen: true, onClick: async (close) => {
-          try { await concluir(); close(); }
-          catch (e) { toast('Não foi possível concluir a conferência: ' + (e.message || e), 'error', 9000); }
+          try {
+            const resultado = await concluir();
+            if (resultado) {
+              close();
+              if (resultado.erroComprovante) informarFalhaComprovante(devId);
+            }
+          } catch (e) { toast('Não foi possível concluir a conferência: ' + (e.message || e), 'error', 9000); }
           return false;
         } }
       ]
@@ -207,7 +242,7 @@
     };
     renderPend();
 
-    Scanner.mount($('#conf-scanner', body), async (id) => {
+    Scanner.mount($('#conf-scanner', body), async (id, isCurrent, signal, startSaving) => {
       id = normalizeId(id);
       if (!id) return;
       if (lista.includes(id)) {
@@ -219,53 +254,102 @@
       } else {
         // RN-08: nunca adiciona silenciosamente
         beep(false);
+        const ok = await confirmDialog(`⚠ Pacote ${id} NÃO está nesta devolução! Deseja criar uma NOVA devolução para ele?`, { title: 'Pacote fora da lista', signal });
+        if (!isCurrent()) return;
         if (!foraDaLista.includes(id)) foraDaLista.push(id);
         renderPend();
-        const ok = await confirmDialog(`⚠ Pacote ${id} NÃO está nesta devolução! Deseja criar uma NOVA devolução para ele?`, { title: 'Pacote fora da lista' });
         if (ok) {
+          const finishSaving = startSaving();
+          if (!finishSaving) return;
           const operador = Auth.current();
           try {
             const novoId = await DB.createDevolucao({ operador_criacao: operador ? operador.uid : null, pacotes: [id] });
             toast(`Nova devolução ${novoId} criada para ${id}.`, 'ok');
           } catch (e) { toast('Não foi possível criar a devolução: ' + (e.message || e), 'error'); }
+          finally { finishSaving(); }
         }
       }
     });
 
     async function concluir() {
-      const operador = Auth.current();
-      const faltantes = lista.filter(id => !conferidos.includes(id));
+      const finishSaving = Scanner.startSaving();
+      if (!finishSaving) return false;
+      try {
+        const operador = Auth.current();
+        const faltantes = lista.filter(id => !conferidos.includes(id));
 
-      // conferidos → Devolvido
-      for (const id of conferidos) {
-        const p = await DB.getPacote(id);
-        if (p) await DB.setStatus(p, S.DEVOLVIDO, { operador: operador ? operador.uid : null, tipo: 'devolucao', detalhes: { acao: 'conferido_devolvido', devolucao_id: devId } });
-      }
-      // faltantes → 2ª tentativa
-      for (const id of faltantes) {
-        const p = await DB.getPacote(id);
-        if (p) await DB.setStatus(p, S.DEV_2TENT, { operador: operador ? operador.uid : null, tipo: 'devolucao', detalhes: { acao: 'faltante', devolucao_id: devId } });
-      }
+        // conferidos → Devolvido
+        for (const id of conferidos) {
+          const p = await DB.getPacote(id);
+          if (p) await DB.setStatus(p, S.DEVOLVIDO, { operador: operador ? operador.uid : null, tipo: 'devolucao', detalhes: { acao: 'conferido_devolvido', devolucao_id: devId } });
+        }
+        // faltantes → 2ª tentativa
+        for (const id of faltantes) {
+          const p = await DB.getPacote(id);
+          if (p) await DB.setStatus(p, S.DEV_2TENT, { operador: operador ? operador.uid : null, tipo: 'devolucao', detalhes: { acao: 'faltante', devolucao_id: devId } });
+        }
 
-      await DB.updateDevolucao(devId, {
-        status: faltantes.length ? 'conferida_com_faltantes' : 'conferida',
-        conferida_em: fb.firebase.firestore.FieldValue.serverTimestamp(),
-        operador_conferencia: operador ? operador.uid : null,
-        pacotes_conferidos: conferidos,
-        pacotes_faltantes: faltantes
-      });
+        await DB.updateDevolucao(devId, {
+          status: faltantes.length ? 'conferida_com_faltantes' : 'conferida',
+          conferida_em: fb.firebase.firestore.FieldValue.serverTimestamp(),
+          operador_conferencia: operador ? operador.uid : null,
+          pacotes_conferidos: conferidos,
+          pacotes_faltantes: faltantes
+        });
 
-      await Scanner.stop();
-      if (faltantes.length) {
-        toast(`⚠ Conferência concluída com ${faltantes.length} faltante(s) → Aguardando 2ª Tentativa.`, 'warn', 5000);
-      } else {
-        toast('Conferência concluída. Todos devolvidos.', 'ok');
-      }
-      await listar(container);
-      // oferece comprovante
-      const ok = await confirmDialog('Gerar comprovante de devolução (A4/PDF) agora?', { title: 'Comprovante' });
-      if (ok) await gerarComprovante(devId);
+        await Scanner.stop();
+        if (faltantes.length) {
+          toast(`⚠ Conferência concluída com ${faltantes.length} faltante(s) → Aguardando 2ª Tentativa.`, 'warn', 5000);
+        } else {
+          toast('Conferência concluída. Todos devolvidos.', 'ok');
+        }
+        await atualizarListaAposGravacao(container);
+        // oferece comprovante
+        const ok = await confirmDialog('Gerar comprovante de devolução (A4/PDF) agora?', { title: 'Comprovante' });
+        if (ok) {
+          try { await gerarComprovante(devId); }
+          catch (error) { console.error('Falha ao gerar comprovante após conferência:', error); return { erroComprovante: true }; }
+        }
+        return true;
+      } finally { finishSaving(); }
     }
+  }
+
+  function informarFalhaComprovante(devId) {
+    const body = el('div');
+    body.appendChild(el('p', { text: 'A conferência foi concluída, mas não foi possível gerar ou salvar o comprovante. Não foi possível confirmar se o registro foi salvo.' }));
+    body.appendChild(el('p', { text: 'Antes de tentar novamente, peça ao administrador para verificar o comprovante pelo horário e pelos pacotes. Comprovantes de devolução não aparecem em Históricos > Comprovantes.' }));
+    const estado = el('p', { role: 'status', 'aria-live': 'polite' });
+    body.appendChild(estado);
+    let tentando = false;
+    U.modal({
+      title: 'Conferência concluída',
+      body,
+      canClose: () => !tentando,
+      actions: [
+        { label: 'Fechar', class: 'btn-ghost' },
+        { label: 'Tentar comprovante novamente', class: 'btn-primary', keepOpen: true, onClick: async close => {
+          if (tentando) return false;
+          tentando = true;
+          try {
+            const confirmado = await confirmDialog('O administrador confirmou que o comprovante não foi salvo? Tentar novamente sem verificar pode criar um registro duplicado.', { title: 'Verificar comprovante' });
+            if (!confirmado) return false;
+            const buttons = body.closest('.modal').querySelectorAll('.modal-actions button');
+            buttons.forEach(button => { button.disabled = true; });
+            estado.textContent = 'Gerando comprovante…';
+            await gerarComprovante(devId);
+            close();
+          } catch (error) {
+            console.error('Falha ao tentar novamente o comprovante:', error);
+            estado.textContent = 'Não foi possível confirmar o salvamento. Verifique novamente antes de outra tentativa.';
+          } finally {
+            tentando = false;
+            if (body.isConnected) body.closest('.modal').querySelectorAll('.modal-actions button').forEach(button => { button.disabled = false; });
+          }
+          return false;
+        } }
+      ]
+    });
   }
 
   async function gerarComprovante(devId) {

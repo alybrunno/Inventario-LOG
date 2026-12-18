@@ -9,6 +9,7 @@
   let session = null;
   let mounted = null;
   let cameraBlocked = false;
+  let saving = null;
 
   function supported() {
     return typeof Html5Qrcode !== 'undefined' &&
@@ -16,21 +17,42 @@
   }
 
   function mount(container, onScan) {
+    if (mounted) { mounted.valid = false; mounted.cancel(); }
     container.innerHTML = '';
-    const mountState = { valid: true };
+    const mountState = { valid: true, operations: new Set(), cameraOperation: null };
     mounted = mountState;
-    const isCurrent = () => mountState.valid && container.isConnected && !!window.Auth && !!Auth.current();
-    const deliver = async code => {
+    const isMounted = () => mountState.valid && container.isConnected && !!window.Auth && !!Auth.current();
+    const cancelOperation = operation => {
+      if (!operation) return;
+      operation.valid = false;
+      operation.controller.abort();
+      mountState.operations.delete(operation);
+      if (mountState.cameraOperation === operation) { mountState.cameraOperation = null; if (!saving) processing.hidden = true; }
+    };
+    const cancelCameraOperation = () => cancelOperation(mountState.cameraOperation);
+    mountState.cancelOne = cancelOperation;
+    mountState.cancel = () => { for (const operation of mountState.operations) cancelOperation(operation); if (!saving || saving.mount !== mountState) processing.remove(); observer.disconnect(); };
+    const beginOperation = camera => {
+      const operation = { valid: true, controller: new AbortController() };
+      mountState.operations.add(operation);
+      if (camera) { cancelCameraOperation(); mountState.cameraOperation = operation; }
+      return operation;
+    };
+    const deliver = async (code, operation) => {
+      const isCurrent = () => operation.valid && isMounted();
       if (!isCurrent()) return;
-      try { await onScan(code, isCurrent); }
+      try { await onScan(code, isCurrent, operation.controller.signal, () => isCurrent() ? startSaving(operation) : null); }
       catch (error) { console.error('Falha ao processar leitura:', error); if (isCurrent()) toast('Não foi possível processar a leitura. Tente novamente.', 'error', 6000); }
     };
     const manualWrap = el('div', { class: 'scan-manual' });
     const input = el('input', { type: 'text', placeholder: 'Digite ou bipe o ID do pacote', autocomplete: 'off' });
     const addBtn = el('button', { class: 'btn btn-primary', text: 'OK' });
     const submitManual = () => {
+      if (saving) return;
       const value = normalizeId(input.value);
-      deliver(value);
+      cancelCameraOperation();
+      const operation = beginOperation(false);
+      deliver(value, operation).finally(() => cancelOperation(operation));
       if (value) { input.value = ''; input.focus(); }
     };
     addBtn.addEventListener('click', submitManual);
@@ -40,17 +62,45 @@
 
     const toggleBtn = el('button', { class: 'btn btn-ghost btn-block', style: 'margin-top:.6rem', text: '📷 Ligar câmera' });
     toggleBtn.type = 'button';
+    const processing = el('div', { class: 'scan-processing', hidden: true });
+    const processingText = el('span', { role: 'status', 'aria-live': 'polite' });
+    const cancelProcessing = el('button', { type: 'button', class: 'btn btn-ghost btn-sm', text: 'Cancelar processamento' });
+    cancelProcessing.addEventListener('click', cancelCameraOperation);
+    processing.appendChild(processingText);
+    processing.appendChild(cancelProcessing);
     container.appendChild(manualWrap);
     container.appendChild(toggleBtn);
+    document.body.appendChild(processing);
+    mountState.syncSaving = () => {
+      input.disabled = !!saving;
+      addBtn.disabled = !!saving;
+      toggleBtn.disabled = !!saving;
+      cancelProcessing.disabled = !!saving;
+      cancelProcessing.hidden = !!saving;
+      const modalOverlay = container.closest('.modal-overlay');
+      if (modalOverlay) modalOverlay.inert = !!saving;
+      if (saving) { processingText.textContent = 'Salvando…'; processing.hidden = false; }
+      else if (mountState.cameraOperation) { processingText.textContent = 'Consultando e processando leitura…'; processing.hidden = false; }
+      else {
+        processing.hidden = true;
+        if (!mountState.valid) processing.remove();
+      }
+    };
+    mountState.syncSaving();
+    const observer = new MutationObserver(() => {
+      if (!container.isConnected) { mountState.valid = false; mountState.cancel(); observer.disconnect(); }
+    });
+    observer.observe(document, { childList: true, subtree: true });
     setTimeout(() => input.focus(), 100);
 
     toggleBtn.addEventListener('click', async () => {
-      if (session) return;
+      if (session || saving) return;
       if (cameraBlocked) { toast('Não foi possível liberar a câmera. Feche a aba antes de tentar novamente.', 'error', 6000); return; }
       if (!supported()) {
         toast('Câmera não suportada neste navegador. Use a entrada manual ou um leitor USB.', 'warn', 4500);
         return;
       }
+      cancelCameraOperation();
       const overlay = el('div', { class: 'camera-overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Leitor de câmera' });
       const reader = el('div', { id: 'reader', class: 'camera-reader' });
       const closeBtn = el('button', { class: 'camera-close', type: 'button', 'aria-label': 'Fechar câmera', text: '✕ Fechar' });
@@ -71,11 +121,20 @@
         if (active.ending || active.decoded) return;
         active.decoded = true;
         const code = normalizeId(decoded);
-        feedback.textContent = 'Leitura: ' + code;
+        const operation = beginOperation(true);
+        processingText.textContent = 'Processando leitura…';
+        processing.hidden = false;
+        feedback.textContent = 'Leitura realizada';
         beep(true);
-        await Promise.resolve();
-        const closed = await finish(active);
-        if (closed && !active.cancelled && isCurrent()) await deliver(code);
+        try {
+          const closed = await finish(active);
+          if (closed && !active.cancelled && operation.valid && isMounted()) {
+            processingText.textContent = 'Consultando e processando leitura…';
+            await deliver(code, operation);
+          }
+        } finally {
+          cancelOperation(operation);
+        }
       };
       try {
         active.instance = new Html5Qrcode('reader', { verbose: false });
@@ -87,7 +146,7 @@
         ).then(() => { active.running = true; });
         await active.startPromise;
       } catch (error) {
-        if (!active.cancelled && isCurrent()) {
+        if (!active.cancelled && isMounted()) {
           console.error(error);
           toast('Não foi possível acessar a câmera: ' + (error.message || error), 'error', 4500);
         }
@@ -98,13 +157,32 @@
     return { input, focusManual: () => input.focus() };
   }
 
+  function startSaving(currentOperation) {
+    if (saving) return null;
+    const token = { mount: mounted };
+    saving = token;
+    if (mounted) {
+      for (const operation of mounted.operations) {
+        if (operation !== currentOperation) mounted.cancelOne(operation);
+      }
+      mounted.syncSaving();
+    }
+    return () => {
+      if (saving !== token) return;
+      saving = null;
+      if (token.mount) token.mount.syncSaving();
+      if (mounted && mounted !== token.mount) mounted.syncSaving();
+    };
+  }
+
   async function stop() {
-    if (mounted) mounted.valid = false;
+    if (mounted) { mounted.valid = false; mounted.cancel(); }
     const active = session;
     if (!active) return;
     active.cancelled = true;
+    const alreadyClosing = active.ending;
     const closing = finish(active);
-    return active.running ? closing : undefined;
+    return active.running && !alreadyClosing ? closing : undefined;
   }
 
   function finish(active) {
@@ -124,7 +202,11 @@
         for (const video of active.overlay.querySelectorAll('video')) {
           if (video.srcObject && typeof video.srcObject.getTracks === 'function') {
             for (const track of video.srcObject.getTracks()) {
-              try { track.stop(); } catch (error) { console.error('Falha ao liberar faixa da câmera:', error); }
+              try { track.stop(); } catch (error) {
+                cameraBlocked = true;
+                console.error('Falha ao liberar faixa da câmera:', error);
+                toast('Não foi possível liberar a câmera. Feche a aba antes de tentar novamente.', 'error', 6000);
+              }
             }
           }
         }
@@ -154,5 +236,5 @@
     return active.stopPromise;
   }
 
-  window.Scanner = { mount, stop, supported };
+  window.Scanner = { mount, stop, supported, startSaving, isSaving: () => !!saving };
 })();

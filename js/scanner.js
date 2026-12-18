@@ -7,6 +7,8 @@
   const { el, toast, beep, normalizeId } = window.U;
 
   let session = null;
+  let mounted = null;
+  let cameraBlocked = false;
 
   function supported() {
     return typeof Html5Qrcode !== 'undefined' &&
@@ -15,12 +17,20 @@
 
   function mount(container, onScan) {
     container.innerHTML = '';
+    const mountState = { valid: true };
+    mounted = mountState;
+    const isCurrent = () => mountState.valid && container.isConnected && !!window.Auth && !!Auth.current();
+    const deliver = async code => {
+      if (!isCurrent()) return;
+      try { await onScan(code, isCurrent); }
+      catch (error) { console.error('Falha ao processar leitura:', error); if (isCurrent()) toast('Não foi possível processar a leitura. Tente novamente.', 'error', 6000); }
+    };
     const manualWrap = el('div', { class: 'scan-manual' });
     const input = el('input', { type: 'text', placeholder: 'Digite ou bipe o ID do pacote', autocomplete: 'off' });
     const addBtn = el('button', { class: 'btn btn-primary', text: 'OK' });
     const submitManual = () => {
       const value = normalizeId(input.value);
-      onScan(value);
+      deliver(value);
       if (value) { input.value = ''; input.focus(); }
     };
     addBtn.addEventListener('click', submitManual);
@@ -36,6 +46,7 @@
 
     toggleBtn.addEventListener('click', async () => {
       if (session) return;
+      if (cameraBlocked) { toast('Não foi possível liberar a câmera. Feche a aba antes de tentar novamente.', 'error', 6000); return; }
       if (!supported()) {
         toast('Câmera não suportada neste navegador. Use a entrada manual ou um leitor USB.', 'warn', 4500);
         return;
@@ -53,16 +64,18 @@
       document.documentElement.style.overflow = 'hidden';
       document.body.style.overflow = 'hidden';
       closeBtn.focus();
-      closeBtn.addEventListener('click', () => stop());
-      overlay.addEventListener('keydown', event => { if (event.key === 'Escape') { event.stopPropagation(); stop(); } });
+      const cancel = () => { active.cancelled = true; finish(active); };
+      closeBtn.addEventListener('click', cancel);
+      overlay.addEventListener('keydown', event => { if (event.key === 'Escape') { event.stopPropagation(); cancel(); } });
       const handleDecoded = async decoded => {
-        if (active.ending) return;
+        if (active.ending || active.decoded) return;
+        active.decoded = true;
         const code = normalizeId(decoded);
         feedback.textContent = 'Leitura: ' + code;
         beep(true);
-        stop();
-        await active.stopPromise;
-        if (container.isConnected) onScan(code);
+        await Promise.resolve();
+        const closed = await finish(active);
+        if (closed && !active.cancelled && isCurrent()) await deliver(code);
       };
       try {
         active.instance = new Html5Qrcode('reader', { verbose: false });
@@ -74,11 +87,11 @@
         ).then(() => { active.running = true; });
         await active.startPromise;
       } catch (error) {
-        if (!active.ending) {
+        if (!active.cancelled && isCurrent()) {
           console.error(error);
           toast('Não foi possível acessar a câmera: ' + (error.message || error), 'error', 4500);
         }
-        await stop();
+        await finish(active);
       }
     });
 
@@ -86,9 +99,16 @@
   }
 
   async function stop() {
+    if (mounted) mounted.valid = false;
     const active = session;
     if (!active) return;
-    if (active.stopPromise) return active.running ? active.stopPromise : undefined;
+    active.cancelled = true;
+    const closing = finish(active);
+    return active.running ? closing : undefined;
+  }
+
+  function finish(active) {
+    if (active.stopPromise) return active.stopPromise;
     active.ending = true;
     active.overlay.style.visibility = 'hidden';
     active.overlay.setAttribute('aria-hidden', 'true');
@@ -97,17 +117,41 @@
     document.body.style.overflow = active.bodyOverflow;
     if (active.toggleBtn.isConnected) active.toggleBtn.focus();
     active.stopPromise = (async () => {
-      try { if (active.startPromise) await active.startPromise; } catch (_) {}
+      let started = true;
+      try { if (active.startPromise) await active.startPromise; } catch (_) { started = false; }
+      let closed = started;
+      if (!started) {
+        for (const video of active.overlay.querySelectorAll('video')) {
+          if (video.srcObject && typeof video.srcObject.getTracks === 'function') {
+            for (const track of video.srcObject.getTracks()) {
+              try { track.stop(); } catch (error) { console.error('Falha ao liberar faixa da câmera:', error); }
+            }
+          }
+        }
+      }
       if (active.instance && active.running) {
-        try { await active.instance.stop(); } catch (_) {}
+        const tracks = Array.from(active.overlay.querySelectorAll('video')).flatMap(video =>
+          video.srcObject && typeof video.srcObject.getTracks === 'function' ? video.srcObject.getTracks() : []);
+        try { await active.instance.stop(); } catch (error) {
+          console.error('Falha ao encerrar a câmera:', error);
+          closed = tracks.length > 0;
+          for (const track of tracks) {
+            try { track.stop(); } catch (trackError) { closed = false; console.error('Falha ao liberar faixa da câmera:', trackError); }
+          }
+          if (!closed) {
+            cameraBlocked = true;
+            toast('Não foi possível liberar a câmera. Feche a aba antes de tentar novamente.', 'error', 6000);
+          }
+        }
       }
       if (active.instance) {
-        try { await active.instance.clear(); } catch (_) {}
+        try { await active.instance.clear(); } catch (error) { console.error('Falha ao limpar o leitor:', error); }
       }
       active.overlay.remove();
       if (session === active) session = null;
+      return closed;
     })();
-    return active.running ? active.stopPromise : undefined;
+    return active.stopPromise;
   }
 
   window.Scanner = { mount, stop, supported };

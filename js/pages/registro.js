@@ -42,7 +42,7 @@
       </div>
     `;
 
-    Scanner.mount($('#scanner-mount', container), id => onScan(id, container));
+    Scanner.mount($('#scanner-mount', container), (id, isCurrent) => onScan(id, container, isCurrent));
     $('#gerar-comprovante', container).addEventListener('click', () => gerarComprovante(container));
     $('#nova-sessao', container).addEventListener('click', () => {
       if (salvando) { toast('Aguarde a confirmação em andamento.', 'warn'); return; }
@@ -54,21 +54,35 @@
     renderSessao(container);
   }
 
-  async function onScan(id, container) {
+  async function onScan(id, container, isCurrent) {
     if (salvando) { toast('Aguarde a confirmação em andamento.', 'warn'); return; }
     id = extrairIdRegistro(id);
     if (!id) { beep(false); toast('Informe um ID com pelo menos 11 dígitos numéricos.', 'warn'); return; }
-    let pacote = await DB.getPacote(id);
-    const formArea = $('#form-area', container);
+    let pacote;
+    try { pacote = await DB.getPacote(id); }
+    catch (error) {
+      console.error('Falha ao consultar pacote:', error);
+      if (isCurrent()) toast('Não foi possível consultar o pacote. Verifique a conexão e tente novamente.', 'error', 6000);
+      return;
+    }
+    if (!isCurrent()) return;
 
     if (!pacote) {
       beep(false);
       const ok = await confirmDialog(`Pacote ${id} não existe no inventário. Deseja registrar pacote não existente no inventário?`, { title: 'Pacote não encontrado' });
-      if (!ok) return;
+      if (!ok || !isCurrent()) return;
       pacote = { id, id_pacote: id, status: null, motivo_sistematico: '', motorista: '', _novo: true };
     }
     if (pacote.reserva_ativa) { beep(false); $('#form-area', container).innerHTML = '<p>Pacote reservado em outro grupo. Conclua a conferência antes do registro físico.</p>'; return; }
-    if (!pacote._novo) [pacote] = await U.enriquecerPacotes([pacote]);
+    if (!pacote._novo) {
+      try { [pacote] = await U.enriquecerPacotes([pacote]); }
+      catch (error) {
+        console.error('Falha ao carregar dados do pacote:', error);
+        if (isCurrent()) toast('Não foi possível carregar os dados do pacote. Tente novamente.', 'error', 6000);
+        return;
+      }
+      if (!isCurrent()) return;
+    }
     if (U.tentativasRealizadas(pacote) >= 3) beep(false);
     showForm(container, pacote);
   }

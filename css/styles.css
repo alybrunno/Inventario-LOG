@@ -693,6 +693,47 @@ MIT License, Copyright (c) Harsha2lucky
   @media (prefers-reduced-motion: reduce) { .theme-toggle-knob, .topbar { transition-duration: .01ms !important; } }
 }
 
+@media screen {
+  :root {
+    --glass-background: radial-gradient(ellipse at 12% 8%, rgba(124, 181, 255, .38), transparent 39%), radial-gradient(ellipse at 91% 70%, rgba(75, 139, 235, .24), transparent 43%), linear-gradient(145deg, #edf5ff 0%, #dbeaff 52%, #eaf4ff 100%);
+    --glass-panel: rgba(250, 253, 255, .79);
+    --glass-strong: rgba(249, 252, 255, .94);
+    --glass-bar: rgba(239, 247, 255, .82);
+    --glass-border: rgba(143, 175, 218, .55);
+    --glass-shadow: 0 12px 36px rgba(30, 69, 130, .12), inset 0 1px 0 rgba(255, 255, 255, .75);
+  }
+  html[data-tema="escuro"] {
+    --glass-background: radial-gradient(ellipse at 12% 8%, rgba(38, 99, 181, .31), transparent 39%), radial-gradient(ellipse at 92% 70%, rgba(37, 91, 170, .22), transparent 43%), linear-gradient(145deg, #08162b 0%, #102647 52%, #0c1b35 100%);
+    --glass-panel: rgba(22, 42, 68, .86);
+    --glass-strong: rgba(20, 36, 58, .96);
+    --glass-bar: rgba(17, 36, 62, .86);
+    --glass-border: rgba(111, 153, 205, .35);
+    --glass-shadow: 0 12px 36px rgba(0, 8, 24, .28), inset 0 1px 0 rgba(191, 220, 255, .08);
+  }
+  body { background: var(--glass-background) fixed; }
+  .view-login { background: var(--glass-background); }
+  .view-login::before, .view-login::after { border-color: var(--glass-border); box-shadow: 0 0 0 42px rgba(89, 156, 240, .05), 0 0 0 85px rgba(89, 156, 240, .035); }
+  #shell:has(.nav-link[data-route="dashboard"].active), .shell { background: transparent; }
+  .login-card, .sidebar, .topbar, .card, .stat, .list-item, .pacote-evento, #dash-view .card, #dash-view > .stat-grid .stat {
+    background: var(--glass-panel); border-color: var(--glass-border); box-shadow: var(--glass-shadow);
+  }
+  .login-card, .sidebar, .topbar { backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+  .topbar { background: var(--glass-bar); box-shadow: 0 1px 0 var(--glass-border); }
+  .modal, .modal-list-header, .modal:not(.modal-list) > .modal-actions { background: var(--glass-strong); border-color: var(--glass-border); }
+  .modal { box-shadow: var(--shadow-lg); }
+  .table-wrap { border-radius: 12px; }
+  th { background: var(--glass-strong); }
+  input, select, textarea, .login-card input { background: var(--glass-strong); }
+  .topbar-search input { background: transparent; }
+  .entrance { position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; overflow: hidden; outline: 0; background: var(--glass-background); animation: entrance-veil 5s ease both; }
+  .entrance-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .entrance-message { position: absolute; bottom: max(4%, 20px); padding: .5rem .9rem; border: 1px solid rgba(192, 225, 255, .28); border-radius: 999px; background: rgba(8, 25, 50, .85); color: #eef8ff; font-size: .85rem; font-weight: 600; animation: entrance-message 5s ease both; }
+  @keyframes entrance-veil { 0%, 77% { opacity: 1; } 100% { opacity: 0; } }
+  @keyframes entrance-message { 0%, 28% { opacity: 0; } 40%, 78% { opacity: 1; } 100% { opacity: 0; } }
+  @media (max-width: 600px) { .sidebar, .topbar { backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); } }
+  @media (prefers-reduced-motion: reduce) { .entrance { animation: none; } }
+}
+
 /* ---------- Print: thermal receipt ---------- */
 @media print {
   body * { visibility: hidden; }

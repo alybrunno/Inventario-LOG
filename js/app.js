@@ -10,6 +10,7 @@
     if (!entrance) return;
     clearTimeout(entrance.timer);
     cancelAnimationFrame(entrance.frame);
+    if (entrance.url) URL.revokeObjectURL(entrance.url);
     entrance.overlay.remove();
     $('#app').inert = false;
     $('#modal-root').inert = false;
@@ -20,17 +21,38 @@
     }
   }
 
-  function createEntranceRenderer(canvas) {
+  function copyEntranceSurface(source) {
+    if (source.nodeType === Node.TEXT_NODE) return document.createTextNode(source.nodeValue);
+    if (source.nodeType !== Node.ELEMENT_NODE || source.hidden) return null;
+    const field = source.matches('input, textarea, select');
+    const copy = field ? document.createElement('div') : source.cloneNode(false);
+    copy.removeAttribute('id');
+    copy.removeAttribute('name');
+    copy.removeAttribute('for');
+    copy.removeAttribute('value');
+    const computed = getComputedStyle(source);
+    for (const property of computed) copy.style.setProperty(property, computed.getPropertyValue(property), computed.getPropertyPriority(property));
+    copy.style.animation = 'none';
+    copy.style.transition = 'none';
+    copy.style.caretColor = 'transparent';
+    if (source.matches('#login-btn')) copy.textContent = 'Entrar';
+    else if (!field) for (const child of source.childNodes) {
+      const childCopy = copyEntranceSurface(child);
+      if (childCopy) copy.appendChild(childCopy);
+    }
+    return copy;
+  }
+
+  function createEntranceRenderer(canvas, card, impact, image) {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Canvas indisponível');
-    const width = 1000, height = 625;
-    const card = { x: 358, y: 88, w: 284, h: 415 };
     const texture = document.createElement('canvas');
-    texture.width = 568;
-    texture.height = 830;
-    const surface = texture.getContext('2d');
-    if (!surface) throw new Error('Canvas indisponível');
-    surface.scale(2, 2);
+    const textureScale = Math.min(window.devicePixelRatio || 1, 2);
+    texture.width = Math.max(1, Math.round(card.w * textureScale));
+    texture.height = Math.max(1, Math.round(card.h * textureScale));
+    const textureContext = texture.getContext('2d');
+    if (!textureContext) throw new Error('Canvas indisponível');
+    textureContext.drawImage(image, 0, 0, texture.width, texture.height);
     let seed = 83412;
     const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
     const mix = (start, end, progress) => start + (end - start) * progress;
@@ -44,52 +66,6 @@
       context.arcTo(x, y, x + w, y, radius);
       context.closePath();
     };
-    const gradient = surface.createLinearGradient(0, 0, card.w, card.h);
-    gradient.addColorStop(0, 'rgba(192,229,252,.58)');
-    gradient.addColorStop(.43, 'rgba(100,156,195,.45)');
-    gradient.addColorStop(1, 'rgba(76,124,160,.6)');
-    round(surface, 0, 0, card.w, card.h, 12);
-    surface.fillStyle = gradient;
-    surface.fill();
-    surface.lineWidth = 1.5;
-    surface.strokeStyle = 'rgba(228,248,255,.7)';
-    surface.stroke();
-    const shine = surface.createLinearGradient(0, 0, 180, 220);
-    shine.addColorStop(0, 'rgba(255,255,255,.2)');
-    shine.addColorStop(.42, 'rgba(255,255,255,0)');
-    surface.fillStyle = shine;
-    surface.fill();
-    surface.textAlign = 'center';
-    surface.fillStyle = '#f6fbff';
-    surface.font = 'bold 23px system-ui';
-    surface.fillText('Bem-vindo', 142, 75);
-    surface.font = '12px system-ui';
-    surface.fillStyle = '#d4e9f5';
-    surface.fillText('Acesso demonstrativo', 142, 99);
-    for (let index = 0; index < 2; index++) {
-      surface.textAlign = 'left';
-      surface.fillStyle = '#e3f2fa';
-      surface.font = '11px system-ui';
-      surface.fillText(index ? 'Senha' : 'Usuário', 32, 153 + index * 76);
-      round(surface, 31, 164 + index * 76, 222, 38, 5);
-      surface.fillStyle = 'rgba(17,49,73,.25)';
-      surface.fill();
-      surface.strokeStyle = 'rgba(222,245,255,.5)';
-      surface.stroke();
-      surface.fillStyle = 'rgba(232,249,255,.8)';
-      surface.fillText('••••••••', 42, 188 + index * 76);
-    }
-    round(surface, 31, 323, 222, 42, 6);
-    surface.fillStyle = '#2f9fea';
-    surface.fill();
-    surface.textAlign = 'center';
-    surface.fillStyle = 'white';
-    surface.font = 'bold 13px system-ui';
-    surface.fillText('Entrar', 142, 349);
-    surface.font = '11px system-ui';
-    surface.fillStyle = '#d7edfa';
-    surface.fillText('Dados inteiramente fictícios', 142, 386);
-
     function clip(polygon, a, b, c) {
       const output = [];
       for (let index = 0; index < polygon.length; index++) {
@@ -105,7 +81,7 @@
     }
     const seeds = [];
     for (let index = 0; index < 155; index++) seeds.push({ x: random() * card.w, y: random() * card.h });
-    for (let index = 0; index < 55; index++) seeds.push({ x: card.w * .5 + (random() - .5) * 110, y: card.h * .5 + (random() - .5) * 130 });
+    for (let index = 0; index < 55; index++) seeds.push({ x: Math.max(0, Math.min(card.w, impact.x - card.x + (random() - .5) * card.w * .4)), y: Math.max(0, Math.min(card.h, impact.y - card.y + (random() - .5) * card.h * .3)) });
     const shards = seeds.map(point => {
       let polygon = [{ x: 0, y: 0 }, { x: card.w, y: 0 }, { x: card.w, y: card.h }, { x: 0, y: card.h }];
       for (const other of seeds) {
@@ -115,10 +91,31 @@
       }
       const center = polygon.reduce((sum, vertex) => ({ x: sum.x + vertex.x, y: sum.y + vertex.y }), { x: 0, y: 0 });
       const x = center.x / (polygon.length || 1), y = center.y / (polygon.length || 1);
-      return { polygon, x, y, angle: Math.atan2(y - card.h * .51, x - card.w * .5), travel: 190 * Math.sqrt(random()), spin: (random() - .5) * 8, tilt: (random() - .5) * 7, phase: random() * 6.28, depth: random() };
+      return { polygon, x, y, angle: Math.atan2(card.y + y - impact.y, card.x + x - impact.x), travel: Math.min(card.w * .65, 220) * Math.sqrt(random()), spin: (random() - .5) * 8, tilt: (random() - .5) * 7, phase: random() * 6.28, depth: random() };
     }).filter(shard => shard.polygon.length > 2);
     const dust = Array.from({ length: 260 }, () => ({ angle: random() * Math.PI * 2, radius: 30 + random() * 180, size: .5 + random() * 2.1, phase: random() * 6.28, speed: .4 + random() * 1.5, alpha: .3 + random() * .7 }));
     const rays = Array.from({ length: 19 }, (_, index) => ({ angle: index * Math.PI * 2 / 19 + (random() - .5) * .12, length: 95 + random() * 125, bend: (random() - .5) * .14 }));
+    let logoTargets = null;
+    const logo = new Image();
+    logo.onload = () => {
+      try {
+        const sample = document.createElement('canvas');
+        sample.width = 364;
+        sample.height = 165;
+        const sampleContext = sample.getContext('2d');
+        sampleContext.drawImage(logo, 0, 0, 1455, 660, 0, 0, sample.width, sample.height);
+        const pixels = sampleContext.getImageData(0, 0, sample.width, sample.height).data;
+        const points = [];
+        for (let y = 0; y < sample.height; y += 2) for (let x = 0; x < sample.width; x += 2) {
+          const offset = (y * sample.width + x) * 4;
+          if (pixels[offset + 3] > 180) points.push({ x: x / sample.width, y: y / sample.height, color: `rgb(${pixels[offset]},${pixels[offset + 1]},${pixels[offset + 2]})` });
+        }
+        if (points.length) logoTargets = shards.map(() => points[Math.floor(random() * points.length)]);
+      } catch (error) {
+        console.error('Falha ao preparar a marca de entrada:', error);
+      }
+    };
+    logo.src = 'assets/logo-entrada-alysson.png';
     function path(polygon, offsetX = 0, offsetY = 0) {
       ctx.beginPath();
       polygon.forEach((point, index) => index ? ctx.lineTo(point.x + offsetX, point.y + offsetY) : ctx.moveTo(point.x + offsetX, point.y + offsetY));
@@ -128,8 +125,8 @@
       const alpha = smooth((time - .43) / .22) * (1 - smooth((time - 1.02) / .55));
       if (!alpha) return;
       ctx.save();
-      ctx.translate(500, card.y + card.h * .5);
-      round(ctx, -card.w * .5, -card.h * .5, card.w, card.h, 12);
+      ctx.translate(impact.x, impact.y);
+      round(ctx, card.x - impact.x, card.y - impact.y, card.w, card.h, card.radius);
       ctx.clip();
       ctx.lineWidth = 1.4;
       ctx.strokeStyle = `rgba(222,248,255,${alpha * .95})`;
@@ -156,11 +153,14 @@
       }
       ctx.restore();
     }
-    function drawShard(shard, time, burst, converge) {
-      const radius = shard.travel * (1 - converge * .65);
-      const x = mix(card.x + shard.x, 500 + Math.cos(shard.angle) * radius, burst);
-      const y = mix(card.y + shard.y, card.y + card.h * .5 + Math.sin(shard.angle) * radius, burst);
-      const rotation = shard.spin * burst * (1 - converge * .38);
+    function drawShard(shard, index, time, burst, converge, logoBounds) {
+      const radius = shard.travel * (logoTargets ? 1 : 1 - converge * .65);
+      const dispersedX = mix(card.x + shard.x, impact.x + Math.cos(shard.angle) * radius, burst);
+      const dispersedY = mix(card.y + shard.y, impact.y + Math.sin(shard.angle) * radius, burst);
+      const target = logoTargets && logoTargets[index];
+      const x = target ? mix(dispersedX, logoBounds.x + target.x * logoBounds.w, converge) : dispersedX;
+      const y = target ? mix(dispersedY, logoBounds.y + target.y * logoBounds.symbolHeight, converge) : dispersedY;
+      const rotation = shard.spin * burst * (1 - converge * .8);
       const tilt = Math.max(.16, Math.abs(Math.cos(shard.tilt * burst + shard.phase * burst)));
       const perspective = 1 + burst * (shard.depth - .4) * .55;
       ctx.save();
@@ -168,7 +168,7 @@
       ctx.rotate(rotation);
       ctx.scale(perspective * tilt, perspective);
       ctx.translate(-shard.x, -shard.y);
-      ctx.globalAlpha = 1 - smooth((time - 4.15) / .65);
+      ctx.globalAlpha = 1 - smooth((time - (logoTargets ? 3.7 : 4.15)) / (logoTargets ? .3 : .65));
       if (burst > 0) {
         path(shard.polygon, 2.7, 4.2);
         ctx.fillStyle = `rgba(30,120,166,${burst * .45})`;
@@ -178,6 +178,12 @@
       ctx.save();
       ctx.clip();
       ctx.drawImage(texture, 0, 0, texture.width, texture.height, 0, 0, card.w, card.h);
+      if (target) {
+        ctx.globalAlpha *= converge * .9;
+        ctx.fillStyle = target.color;
+        ctx.fillRect(0, 0, card.w, card.h);
+        ctx.globalAlpha = 1 - smooth((time - 3.7) / .3);
+      }
       ctx.fillStyle = `rgba(112,218,255,${burst * .12})`;
       ctx.fillRect(0, 0, card.w, card.h);
       const highlight = ctx.createLinearGradient(shard.x - 20, shard.y - 25, shard.x + 25, shard.y + 35);
@@ -196,24 +202,13 @@
       const rect = canvas.getBoundingClientRect(), ratio = Math.min(window.devicePixelRatio || 1, 2);
       const pixelWidth = Math.max(1, Math.round(rect.width * ratio)), pixelHeight = Math.max(1, Math.round(rect.height * ratio));
       if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) { canvas.width = pixelWidth; canvas.height = pixelHeight; }
-      const scale = Math.min(pixelWidth / 520, pixelHeight / height);
-      const left = (width - pixelWidth / scale) / 2, top = (height - pixelHeight / scale) / 2;
-      const right = width - left, bottom = height - top;
-      ctx.setTransform(scale, 0, 0, scale, (pixelWidth - width * scale) / 2, (pixelHeight - height * scale) / 2);
-      ctx.clearRect(left, top, right - left, bottom - top);
-      const background = ctx.createRadialGradient(500, 300, 5, 500, 300, 650);
-      background.addColorStop(0, '#27465c');
-      background.addColorStop(.55, '#172b3b');
-      background.addColorStop(1, '#0b1722');
-      ctx.fillStyle = background;
-      ctx.fillRect(left, top, right - left, bottom - top);
-      ctx.strokeStyle = 'rgba(180,220,244,.035)';
-      ctx.lineWidth = 1;
-      for (let x = Math.floor(left / 52) * 52; x < right; x += 52) { ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bottom); ctx.stroke(); }
-      for (let y = Math.floor(top / 52) * 52; y < bottom; y += 52) { ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke(); }
-      const burst = smooth((time - .95) / 1.2), converge = smooth((time - 2.8) / 1.7);
-      if (time < 4.8) { for (const shard of shards) drawShard(shard, time, burst, converge); drawCracks(time); }
-      const effect = smooth((time - .8) / .5) * (1 - smooth((time - 4.45) / .5));
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      ctx.clearRect(0, 0, rect.width, rect.height);
+      const burst = smooth((time - .95) / 1.2), converge = smooth((time - 2.5) / 1.5);
+      const logoWidth = Math.min(rect.width * .92, 510, rect.height * .72 * 1455 / 880);
+      const logoBounds = { x: (rect.width - logoWidth) / 2, y: (rect.height - logoWidth * 660 / 1455) / 2, w: logoWidth, symbolHeight: logoWidth * 660 / 1455 };
+      if (time < 4.8) { shards.forEach((shard, index) => drawShard(shard, index, time, burst, converge, logoBounds)); drawCracks(time); }
+      const effect = smooth((time - .8) / .5) * (1 - smooth((time - 3.7) / .3));
       if (effect) {
         ctx.save();
         ctx.globalCompositeOperation = 'screen';
@@ -222,8 +217,23 @@
           ctx.globalAlpha = effect * particle.alpha;
           ctx.fillStyle = particle.size > 1.8 ? '#b2f4ff' : '#52c8ff';
           ctx.beginPath();
-          ctx.arc(500 + Math.cos(particle.angle) * radius, card.y + card.h * .5 + Math.sin(particle.angle) * radius, particle.size, 0, Math.PI * 2);
+          ctx.arc(impact.x + Math.cos(particle.angle) * radius, impact.y + Math.sin(particle.angle) * radius, particle.size, 0, Math.PI * 2);
           ctx.fill();
+        }
+        ctx.restore();
+      }
+      if (logoTargets && time >= 3.55) {
+        ctx.save();
+        ctx.globalAlpha = smooth((time - 3.55) / .45);
+        ctx.drawImage(logo, 0, 0, 1455, 660, logoBounds.x, logoBounds.y, logoBounds.w, logoBounds.symbolHeight);
+        const textAlpha = smooth((time - 4) / .25);
+        if (textAlpha) {
+          ctx.globalAlpha = textAlpha;
+          const dark = document.documentElement.dataset.tema === 'escuro';
+          if (dark) ctx.filter = 'brightness(0) invert(1)';
+          ctx.drawImage(logo, 0, 660, 1455, 140, logoBounds.x, logoBounds.y + logoBounds.symbolHeight, logoBounds.w, logoBounds.w * 140 / 1455);
+          if (dark) ctx.filter = 'contrast(.45) brightness(1.65)';
+          ctx.drawImage(logo, 0, 800, 1455, 80, logoBounds.x, logoBounds.y + logoBounds.symbolHeight + logoBounds.w * 140 / 1455, logoBounds.w, logoBounds.w * 80 / 1455);
         }
         ctx.restore();
       }
@@ -233,31 +243,66 @@
   function startEntrance() {
     finishEntrance(false);
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const source = $('.login-card');
+    const bounds = source.getBoundingClientRect();
+    const card = { x: bounds.left, y: bounds.top, w: bounds.width, h: bounds.height, radius: parseFloat(getComputedStyle(source).borderTopLeftRadius) || 0 };
+    const impact = {
+      x: Math.max(card.x, Math.min(card.x + card.w, document.documentElement.clientWidth / 2)),
+      y: Math.max(card.y, Math.min(card.y + card.h, window.innerHeight / 2))
+    };
     const overlay = document.createElement('div');
     overlay.className = 'entrance';
     overlay.setAttribute('role', 'status');
     overlay.setAttribute('aria-live', 'polite');
     overlay.tabIndex = -1;
-    overlay.innerHTML = '<canvas class="entrance-canvas" aria-hidden="true"></canvas><span class="entrance-message">Preparando seu painel...</span>';
+    overlay.innerHTML = '<div class="view-login entrance-background" aria-hidden="true"></div><canvas class="entrance-canvas" aria-hidden="true"></canvas><span class="entrance-message">Preparando seu painel...</span>';
     try {
-      const render = createEntranceRenderer(overlay.querySelector('canvas'));
+      const canvas = overlay.querySelector('canvas');
+      if (!canvas.getContext('2d')) throw new Error('Canvas indisponível');
+      const snapshot = copyEntranceSurface(source);
+      snapshot.setAttribute('aria-hidden', 'true');
+      snapshot.classList.add('entrance-snapshot');
+      Object.assign(snapshot.style, { position: 'fixed', left: `${card.x}px`, top: `${card.y}px`, width: `${card.w}px`, height: `${card.h}px`, maxWidth: 'none', margin: '0', transform: 'none' });
+      overlay.appendChild(snapshot);
+      const svgCopy = snapshot.cloneNode(true);
+      Object.assign(svgCopy.style, { position: 'relative', left: '0', top: '0', width: `${card.w}px`, height: `${card.h}px` });
+      svgCopy.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
+      const markup = new XMLSerializer().serializeToString(svgCopy);
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${card.w}" height="${card.h}"><foreignObject width="100%" height="100%">${markup}</foreignObject></svg>`;
+      const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
       $('#app').inert = true;
       $('#modal-root').inert = true;
       document.body.appendChild(overlay);
-      entrance = { overlay, frame: null, timer: setTimeout(() => finishEntrance(), 5000) };
+      const duration = 6;
+      entrance = { overlay, url, frame: null, timer: setTimeout(() => finishEntrance(), duration * 1000) };
       const started = performance.now();
-      const animate = now => {
+      const image = new Image();
+      image.onload = () => {
         if (!entrance || entrance.overlay !== overlay) return;
         try {
-          render(Math.min((now - started) / 1000, 5));
+          const render = createEntranceRenderer(canvas, card, impact, image);
+          const animate = now => {
+            if (!entrance || entrance.overlay !== overlay) return;
+            try {
+              render(Math.min((now - started) / 1000, duration));
+              entrance.frame = requestAnimationFrame(animate);
+            } catch (error) {
+              console.error('Falha na transição visual:', error);
+              finishEntrance();
+            }
+          };
+          render(Math.min((performance.now() - started) / 1000, duration));
+          snapshot.remove();
           entrance.frame = requestAnimationFrame(animate);
         } catch (error) {
           console.error('Falha na transição visual:', error);
           finishEntrance();
         }
       };
-      render(0);
-      entrance.frame = requestAnimationFrame(animate);
+      image.onerror = () => {
+        if (entrance && entrance.overlay === overlay) finishEntrance();
+      };
+      image.src = url;
       overlay.focus({ preventScroll: true });
     } catch (error) {
       console.error('Falha na transição visual:', error);

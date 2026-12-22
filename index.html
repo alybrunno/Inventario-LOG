@@ -9,7 +9,7 @@
     try { document.documentElement.dataset.tema = localStorage.getItem('inventariolog-tema') === 'escuro' ? 'escuro' : 'claro'; } catch (_) { document.documentElement.dataset.tema = 'claro'; }
     document.addEventListener('DOMContentLoaded', () => {
       const buttons = document.querySelectorAll('.theme-toggle');
-      const update = () => { const dark = document.documentElement.dataset.tema === 'escuro'; buttons.forEach(button => { button.setAttribute('aria-checked', String(dark)); button.querySelector('.theme-toggle-label').textContent = dark ? 'Escuro' : 'Claro'; }); };
+      const update = () => { const dark = document.documentElement.dataset.tema === 'escuro'; buttons.forEach(button => { button.setAttribute('aria-checked', String(dark)); button.title = dark ? 'Ativar tema claro' : 'Ativar tema escuro'; }); };
       update();
       buttons.forEach(button => button.addEventListener('click', () => {
         const theme = document.documentElement.dataset.tema === 'escuro' ? 'claro' : 'escuro';
@@ -28,8 +28,23 @@
     <!-- Login view -->
     <section id="view-login" class="view view-login">
       <div class="login-card">
-        <div class="login-theme"><button type="button" class="theme-toggle" role="switch" aria-label="Tema escuro" aria-checked="false"><span class="theme-toggle-knob" aria-hidden="true"><span class="theme-sun">☀</span><span class="theme-moon">☾</span></span><span class="theme-toggle-label">Claro</span></button></div>
+        <span class="device-screen" aria-hidden="true"></span>
+        <svg class="device-frame" viewBox="0 0 460 780" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <path fill="#071422" fill-rule="evenodd" d="M98 8H362Q400 9 421 33L446 61Q456 73 456 96V679Q456 707 442 726L415 758Q398 774 366 776H94Q62 774 45 758L18 726Q4 707 4 679V96Q4 73 14 61L39 33Q60 9 98 8ZM79 91Q51 91 51 119V655Q51 686 79 686H381Q409 686 409 655V119Q409 91 381 91Z"/>
+          <path fill="#335c85" fill-rule="evenodd" d="M99 13H361Q397 14 417 37L441 65Q450 75 450 98V678Q450 705 437 721L411 751Q393 768 365 769H95Q67 768 49 751L23 721Q10 705 10 678V98Q10 75 19 65L43 37Q63 14 99 13ZM75 82Q40 82 40 118V657Q40 695 75 695H385Q420 695 420 657V118Q420 82 385 82Z"/>
+          <path fill="#0b1a2d" fill-rule="evenodd" d="M77 57H383Q432 57 432 108V665Q432 714 383 714H77Q28 714 28 665V108Q28 57 77 57ZM79 91Q51 91 51 119V655Q51 686 79 686H381Q409 686 409 655V119Q409 91 381 91Z"/>
+          <path fill="#142d49" fill-rule="evenodd" d="M76 72H384Q422 72 422 112V661Q422 704 384 704H76Q38 704 38 661V112Q38 72 76 72ZM79 91Q51 91 51 119V655Q51 686 79 686H381Q409 686 409 655V119Q409 91 381 91Z"/>
+          <path fill="#050e1b" fill-rule="evenodd" d="M79 83H381Q417 83 417 119V655Q417 694 381 694H79Q43 694 43 655V119Q43 83 79 83ZM79 96Q56 96 56 119V655Q56 681 79 681H381Q404 681 404 655V119Q404 96 381 96Z"/>
+          <path fill="#5985ae" d="M42 31 73 17 103 13 93 31 69 37 49 58 29 72 18 69 26 52ZM418 31 387 17 357 13 367 31 391 37 411 58 431 72 442 69 434 52ZM18 704 30 700 50 723 75 744 102 749 92 766 67 761 45 746ZM442 704 430 700 410 723 385 744 358 749 368 766 393 761 415 746Z"/>
+          <path fill="#132a43" d="M47 34 70 23 85 21 79 30 64 36 47 53 35 58ZM413 34 390 23 375 21 381 30 396 36 413 53 425 58ZM28 711l20 20 15 11-9 10-20-18-12-18ZM432 711l-20 20-15 11 9 10 20-18 12-18Z"/>
+          <path fill="#050d18" d="M144 21H316L304 42H156Z"/><path fill="#3e719c" d="M140 17H320L316 22H144ZM171 51H289V55H171Z"/><rect x="186" y="48" width="88" height="4" rx="2" fill="#071522"/>
+          <path fill="#ffc52b" d="M451 182q5 0 5 8v77q0 7-5 7h-4v-92ZM5 368q-5 0-5 8v67q0 7 5 7h4v-82Z"/><path fill="#8b5100" d="M450 266h6v8h-6ZM0 442h8v8H0Z"/>
+          <rect x="78" y="710" width="91" height="43" rx="12" fill="#050e1b" stroke="#6f9abe" stroke-width="3"/><rect x="184" y="710" width="92" height="43" rx="12" fill="#050e1b" stroke="#6f9abe" stroke-width="3"/><rect x="291" y="710" width="91" height="43" rx="12" fill="#050e1b" stroke="#6f9abe" stroke-width="3"/>
+          <g fill="none" stroke="#d7f3ff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M135 731h-23m0 0 7-6m-7 6 7 6"/><path d="m214 731 16-12 16 12m-28-2v11h24v-11"/><path d="M321 724h31m-31 7h31m-31 7h31"/></g>
+          <path fill="#e9aa14" d="M189 758h82l-6 9h-70Z"/><path fill="#719bc0" d="M62 74 76 69h308l14 5-13 5H75Z"/>
+        </svg>
         <div class="login-brand">
+          <strong class="login-brand-name">Inventário <span>LOG</span></strong>
           <span class="login-eyebrow">OPERAÇÃO · INVENTÁRIO</span>
           <h1>Bem-vindo de volta.</h1>
           <p class="muted">Acesse o Inventário LOG para acompanhar sua operação.</p>
@@ -68,7 +83,7 @@
           <button type="submit" aria-label="Pesquisar pacote">Buscar</button>
         </form>
         <div class="topbar-user">
-          <button type="button" class="theme-toggle" id="theme-toggle" role="switch" aria-label="Tema escuro" aria-checked="false"><span class="theme-toggle-knob" aria-hidden="true"><span class="theme-sun">☀</span><span class="theme-moon">☾</span></span><span class="theme-toggle-label">Claro</span></button>
+          <button type="button" class="theme-toggle" id="theme-toggle" role="switch" aria-label="Tema escuro" aria-checked="false"><span class="theme-toggle-knob" aria-hidden="true"><svg class="theme-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M19.07 4.93l-1.42 1.42M6.35 17.65l-1.42 1.42"/></svg><svg class="theme-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20.2 15.4A8.5 8.5 0 0 1 8.6 3.8 8.5 8.5 0 1 0 20.2 15.4Z"/></svg></span></button>
         </div>
       </header>
 

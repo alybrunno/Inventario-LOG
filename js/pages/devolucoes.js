@@ -135,7 +135,7 @@
       if (!incluidos.length) { wrap.innerHTML = '<p class="empty">Nenhum pacote.</p>'; return; }
       wrap.innerHTML = '';
       incluidos.forEach(id => {
-        const it = el('div', { class: 'list-item' });
+        const it = el('div', { class: 'list-item list-item-pacote' });
         it.innerHTML = `<span class="mono grow">${escapeHtml(id)}</span>${statusBadge(S.AGUARDANDO_DEV)}${detalhesPacotes.has(id) ? U.pacoteDetalhes(detalhesPacotes.get(id)) : 'Pacote atual não encontrado'}`;
         const rm = el('button', { class: 'btn btn-ghost btn-sm', text: '✕' });
         rm.addEventListener('click', () => { incluidos = incluidos.filter(x => x !== id); renderIncluidos(); });
@@ -235,7 +235,7 @@
       if (!pend.length) { wrap.innerHTML = '<p class="muted small">Nenhum pacote.</p>'; return; }
       wrap.innerHTML = '';
       pend.forEach(id => {
-        const it = el('div', { class: 'list-item' });
+        const it = el('div', { class: 'list-item list-item-pacote' });
         it.innerHTML = `<span class="mono grow">${escapeHtml(id)}</span><span class="muted small">${conferidos.includes(id) ? 'conferido' : 'pendente'}</span>${detalhesPacotes.has(id) ? U.pacoteDetalhes(detalhesPacotes.get(id)) : 'Pacote atual não encontrado'}`;
         wrap.appendChild(it);
       });

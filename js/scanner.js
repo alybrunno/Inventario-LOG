@@ -6,6 +6,17 @@
 (function () {
   const { el, toast, beep, normalizeId } = window.U;
 
+  // Tempos de seguranca: nenhuma etapa da leitura pode ficar pendurada sem feedback ao operador.
+  const START_TIMEOUT_MS = 25000;   // abrir a camera (inclui o pedido de permissao)
+  const STOP_TIMEOUT_MS = 3500;     // fechar a camera (stop() pode nunca resolver no iOS)
+  const PROCESS_TIMEOUT_MS = 20000; // consulta/processamento da leitura (rede lenta/offline)
+
+  function withTimeout(promise, ms, message) {
+    let timer;
+    const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); });
+    return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+  }
+
   let session = null;
   let mounted = null;
   let cameraBlocked = false;
@@ -38,11 +49,38 @@
       if (camera) { cancelCameraOperation(); mountState.cameraOperation = operation; }
       return operation;
     };
+    const emAndamento = new Set();
     const deliver = async (code, operation) => {
       const isCurrent = () => operation.valid && isMounted();
-      if (!isCurrent()) return;
-      try { await onScan(code, isCurrent, operation.controller.signal, () => isCurrent() ? startSaving(operation) : null); }
-      catch (error) { console.error('Falha ao processar leitura:', error); if (isCurrent()) toast('Não foi possível processar a leitura. Tente novamente.', 'error', 6000); }
+      if (!isCurrent()) {
+        if (operation.valid && code) { beep(false); toast('Sessão encerrada. Entre novamente para registrar a leitura.', 'error', 6000); }
+        return;
+      }
+      if (code && emAndamento.has(code)) { toast('Leitura de ' + code + ' já está em processamento.', 'warn'); return; }
+      if (code) emAndamento.add(code);
+      const marca = window.U.feedbackStamp();
+      let encerrou = false;
+      const watchdog = setTimeout(() => {
+        // Nao interrompe se ja estiver gravando (evita registro pela metade/duplicado); so libera a consulta travada.
+        if (saving || !operation.valid) return;
+        encerrou = true;
+        operation.valid = false;
+        operation.controller.abort();
+        beep(false);
+        toast('A leitura de ' + (code || 'pacote') + ' demorou demais e foi cancelada. Verifique a conexão e bipe novamente.', 'error', 8000);
+        cancelOperation(operation);
+        mountState.syncSaving();
+      }, PROCESS_TIMEOUT_MS);
+      try {
+        await onScan(code, isCurrent, operation.controller.signal, () => isCurrent() ? startSaving(operation) : null);
+        if (!encerrou && isCurrent() && window.U.feedbackStamp() === marca) toast('Leitura concluída' + (code ? ': ' + code : '') + '.', 'ok', 1800);
+      } catch (error) {
+        console.error('Falha ao processar leitura:', error);
+        if (!encerrou && isCurrent()) { beep(false); toast('Não foi possível processar a leitura. Tente novamente.', 'error', 6000); }
+      } finally {
+        clearTimeout(watchdog);
+        if (code) emAndamento.delete(code);
+      }
     };
     const manualWrap = el('div', { class: 'scan-manual' });
     const input = el('input', { type: 'text', placeholder: 'Digite ou bipe o ID do pacote', autocomplete: 'off' });
@@ -122,33 +160,60 @@
         active.decoded = true;
         const code = normalizeId(decoded);
         const operation = beginOperation(true);
-        processingText.textContent = 'Processando leitura…';
+        // 1) LIDO: feedback imediato (som + vibracao + toast + faixa de processamento), antes de qualquer espera.
+        processingText.textContent = 'Lido: ' + code + ' — processando…';
         processing.hidden = false;
         feedback.textContent = 'Leitura realizada';
         beep(true);
+        toast('Lido: ' + code, 'ok', 1500);
         try {
+          // 2) Fecha a camera, mas nunca fica refem dela: finish() tem limite de tempo.
           const closed = await finish(active);
-          if (closed && !active.cancelled && operation.valid && isMounted()) {
+          if (!closed) toast('Leitura registrada, mas a câmera não foi liberada. Feche a aba se ela continuar ligada.', 'warn', 5000);
+          if (!active.cancelled && operation.valid) {
             processingText.textContent = 'Consultando e processando leitura…';
+            // 3) PROCESSANDO -> sucesso/erro (deliver garante o desfecho e tem watchdog).
             await deliver(code, operation);
           }
+        } catch (error) {
+          console.error('Falha ao concluir leitura da câmera:', error);
+          beep(false);
+          toast('Não foi possível concluir a leitura. Bipe novamente.', 'error', 6000);
         } finally {
           cancelOperation(operation);
         }
       };
       try {
-        active.instance = new Html5Qrcode('reader', { verbose: false });
-        active.startPromise = active.instance.start(
+        feedback.textContent = 'Iniciando câmera…';
+        const F = window.Html5QrcodeSupportedFormats;
+        const formats = F ? [F.CODE_128, F.CODE_39, F.CODE_93, F.EAN_13, F.EAN_8, F.ITF, F.UPC_A, F.UPC_E, F.CODABAR, F.QR_CODE, F.DATA_MATRIX].filter(v => v !== undefined) : undefined;
+        active.instance = new Html5Qrcode('reader', {
+          verbose: false,
+          // Usa o leitor nativo do navegador (BarcodeDetector) quando existir: bem mais rapido/preciso em codigos 1D.
+          useBarCodeDetectorIfSupported: true,
+          ...(formats ? { formatsToSupport: formats } : {})
+        });
+        const rawStart = active.instance.start(
+          // Resolucao maior + foco continuo: sem isso o padrao (640x480, foco fixo) falha com etiquetas pequenas.
           { facingMode: 'environment' },
-          { fps: 12, qrbox: (width, height) => ({ width: Math.floor(width * 0.88), height: Math.floor(Math.min(width * 0.4, height * 0.8)) }), aspectRatio: 1.4, formatsToSupport: undefined },
+          {
+            fps: 15,
+            qrbox: (width, height) => ({ width: Math.floor(width * 0.88), height: Math.floor(Math.min(width * 0.4, height * 0.8)) }),
+            aspectRatio: 1.4,
+            videoConstraints: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 }, advanced: [{ focusMode: 'continuous' }] }
+          },
           handleDecoded,
           () => {}
-        ).then(() => { active.running = true; });
+        ).then(() => { active.running = true; if (active.startTimedOut) { try { active.instance.stop().catch(() => {}); } catch (_) {} } });
+        active.startPromise = withTimeout(rawStart, START_TIMEOUT_MS, 'A câmera demorou para iniciar. Feche e tente novamente.')
+          .catch(error => { if (/demorou para iniciar/.test(error.message)) active.startTimedOut = true; throw error; });
         await active.startPromise;
+        if (!active.ending) feedback.textContent = 'Aponte a câmera para o código do pacote';
       } catch (error) {
         if (!active.cancelled && isMounted()) {
           console.error(error);
-          toast('Não foi possível acessar a câmera: ' + (error.message || error), 'error', 4500);
+          beep(false);
+          toast('Não foi possível acessar a câmera: ' + (error.message || error), 'error', 6000);
         }
         await finish(active);
       }
@@ -214,7 +279,7 @@
       if (active.instance && active.running) {
         const tracks = Array.from(active.overlay.querySelectorAll('video')).flatMap(video =>
           video.srcObject && typeof video.srcObject.getTracks === 'function' ? video.srcObject.getTracks() : []);
-        try { await active.instance.stop(); } catch (error) {
+        try { await withTimeout(active.instance.stop(), STOP_TIMEOUT_MS, 'stop() não respondeu'); } catch (error) {
           console.error('Falha ao encerrar a câmera:', error);
           closed = tracks.length > 0;
           for (const track of tracks) {

@@ -8,11 +8,31 @@
   const PENDENTES_TOTAL = [U.STATUS.EM_ROTA, U.STATUS.COM_DRIVER, U.STATUS.NO_PISO, U.STATUS.MOTORISTA_2TENT, U.STATUS.MOTORISTA_3TENT, U.STATUS.AGUARDANDO_RETIRADA, U.STATUS.PARA_3TENT, U.STATUS.AMBULANCIA_2, U.STATUS.AMBULANCIA_3, U.STATUS.AMBULANCIA_MAIS];
   const precisaDevolucao = pacote => pacote.status === U.STATUS.PARA_DEVOLUCAO || pacote.precisa_devolucao === true && pacote.status === U.STATUS.NO_PISO;
 
+  const CACHE_MS = 10 * 60 * 1000;
   let allPacotes = [];
   let listModal = null;
+  let cachePacotes = null;
+  let cacheEm = 0;
+  let operadoresCache = new Map();
+  let abrindoLista = false;
 
+  const skeleton = () => `<div class="dash-skel" aria-busy="true" aria-label="Carregando dashboard"><div class="dash-skel-line dash-skel-title"></div><div class="dash-skel-grid">${'<div class="dash-skel-block dash-skel-card"></div>'.repeat(6)}</div><div class="dash-skel-block dash-skel-panel"></div><div class="dash-skel-row"><div class="dash-skel-block"></div><div class="dash-skel-block"></div></div></div>`;
+
+  // Mostra imediatamente o último resultado (se recente) e/ou um esqueleto; os números exibidos
+  // sempre vêm do mesmo cálculo e são redesenhados com os dados atuais assim que a consulta termina.
   async function render(container) {
-    const pacotes = await U.enriquecerPacotes(await DB.listPacotes());
+    const recente = cachePacotes && Date.now() - cacheEm < CACHE_MS;
+    if (recente) desenhar(container, cachePacotes, true);
+    else container.innerHTML = skeleton();
+    const pacotes = await DB.listPacotes();
+    cachePacotes = pacotes; cacheEm = Date.now();
+    const ainda = container.firstElementChild;
+    if (!container.isConnected || !ainda || !(ainda.id === 'dash-view' || ainda.classList.contains('dash-skel'))) return;
+    operadoresCache = new Map();
+    desenhar(container, pacotes, false);
+  }
+
+  function desenhar(container, pacotes, atualizando) {
     allPacotes = pacotes;
 
     // contagem por status
@@ -87,7 +107,7 @@
 
     container.innerHTML = `
       <div id="dash-view">
-      <div class="dashboard-heading"><div><span class="dashboard-eyebrow">VISÃO GERAL · OPERAÇÃO</span><h2 class="page-title">Dashboard</h2></div><p>Um panorama dos pacotes e pontos de atenção.</p></div>
+      <div class="dashboard-heading"><div><span class="dashboard-eyebrow">VISÃO GERAL · OPERAÇÃO</span><h2 class="page-title">Dashboard</h2></div><p>Um panorama dos pacotes e pontos de atenção.${atualizando ? ' <span class="dash-refresh" role="status">Atualizando…</span>' : ''}</p></div>
 
       <div class="stat-grid" style="margin-bottom:1rem">
         <div class="stat clickable" data-filter="total"><div class="num">${total}</div><div class="lbl">Total de pacotes</div></div>
@@ -170,7 +190,7 @@
     });
   }
 
-  function handleFilterClick(node) {
+  async function handleFilterClick(node) {
     const filter = node.getAttribute('data-filter');
     const valor = node.getAttribute('data-valor');
     const faixa = node.getAttribute('data-faixa');
@@ -222,7 +242,21 @@
       default:
         return;
     }
-    openListModal(title, list);
+    if (abrindoLista) return;
+    abrindoLista = true;
+    node.setAttribute('aria-busy', 'true');
+    try { await openListModal(title, list); }
+    finally { abrindoLista = false; node.removeAttribute('aria-busy'); }
+  }
+
+  async function enriquecerLista(list) {
+    const faltam = list.filter(p => !operadoresCache.has(p.id));
+    if (faltam.length) {
+      const enriquecidos = await U.enriquecerPacotes(faltam);
+      enriquecidos.forEach(p => { if (!p._registroFisico || p._registroFisico.nome !== 'Consulta indisponível') operadoresCache.set(p.id, p._registroFisico); });
+      return list.map(p => operadoresCache.has(p.id) ? { ...p, _registroFisico: operadoresCache.get(p.id) } : (enriquecidos.find(e => e.id === p.id) || p));
+    }
+    return list.map(p => ({ ...p, _registroFisico: operadoresCache.get(p.id) }));
   }
 
   function filterAtraso(faixa) {
@@ -245,15 +279,16 @@
     }[faixa] || 'Atrasados';
   }
 
-  function openListModal(title, list) {
-    const sorted = list.slice().sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  async function openListModal(title, list) {
+    const sorted = (await enriquecerLista(list)).sort((a, b) => String(a.id).localeCompare(String(b.id)));
     const headers = U.pacoteCampos({}).map(([label]) => label);
     const rows = sorted.map(p => `<tr class="pacote-row" data-pacote="${escapeHtml(p.id)}">${U.pacoteCampos(p).map(([, valor], index) => `<td style="white-space:normal;overflow-wrap:anywhere;min-width:140px">${index === 0 ? U.pacoteLink(p.id) + (precisaDevolucao(p) ? ' <span class="badge badge-devolucao">Enviar para devolução</span>' : '') : escapeHtml(valor)}</td>`).join('')}</tr>`).join('');
 
     const body = el('div');
     body.innerHTML = `
       <p class="muted small" style="margin:.2rem 0 .8rem">${sorted.length} pacote(s)</p>
-      <div class="table-wrap">
+      <div class="table-scroll-top" aria-hidden="true"><div></div></div>
+      <div class="table-wrap table-wrap-scroll" tabindex="0" role="region" aria-label="Tabela de pacotes. Role em qualquer direção ou arraste para os lados.">
         <table class="export-table">
           <thead><tr>${headers.map(h => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead>
           <tbody>${rows || `<tr><td colspan="${headers.length}" class="empty">Nenhum pacote.</td></tr>`}</tbody>
@@ -267,6 +302,7 @@
     });
 
     const fileBase = sanitizeFilename(title) + '_' + Date.now();
+    habilitarRolagemTabela(body);
 
     if (listModal) listModal.close();
     listModal = modal({
@@ -280,6 +316,34 @@
         { label: '🖼 Imagem', class: 'btn-ghost', keepOpen: true, onClick: () => { exportImage(title, sorted, fileBase); return false; } }
       ]
     });
+  }
+
+  // Rolagem própria nos dois eixos (cabeçalho fixo), barra superior sincronizada e arraste com o mouse.
+  function habilitarRolagemTabela(body) {
+    const wrap = body.querySelector('.table-wrap-scroll');
+    const topo = body.querySelector('.table-scroll-top');
+    const trilho = topo.firstElementChild;
+    const medir = () => { trilho.style.width = wrap.scrollWidth + 'px'; topo.hidden = wrap.scrollWidth <= wrap.clientWidth + 1; };
+    const sincronizar = (origem, destino) => () => { if (destino.scrollLeft !== origem.scrollLeft) destino.scrollLeft = origem.scrollLeft; };
+    wrap.addEventListener('scroll', sincronizar(wrap, topo), { passive: true });
+    topo.addEventListener('scroll', sincronizar(topo, wrap), { passive: true });
+    if (typeof ResizeObserver === 'function') new ResizeObserver(medir).observe(wrap);
+    requestAnimationFrame(medir); setTimeout(medir, 250);
+    let arrasto = null, moveu = false;
+    wrap.addEventListener('pointerdown', event => {
+      if (event.pointerType !== 'mouse' || event.button !== 0 || event.target.closest('a, button, input, select, textarea, summary')) return;
+      arrasto = { x: event.clientX, y: event.clientY, left: wrap.scrollLeft, top: wrap.scrollTop }; moveu = false;
+    });
+    wrap.addEventListener('pointermove', event => {
+      if (!arrasto) return;
+      const dx = event.clientX - arrasto.x, dy = event.clientY - arrasto.y;
+      if (!moveu && Math.abs(dx) + Math.abs(dy) < 5) return;
+      if (!moveu) { moveu = true; wrap.classList.add('arrastando'); try { wrap.setPointerCapture(event.pointerId); } catch (_) {} }
+      wrap.scrollLeft = arrasto.left - dx; wrap.scrollTop = arrasto.top - dy;
+    });
+    const soltar = () => { arrasto = null; wrap.classList.remove('arrastando'); };
+    wrap.addEventListener('pointerup', soltar); wrap.addEventListener('pointercancel', soltar);
+    wrap.addEventListener('click', event => { if (moveu) { event.stopPropagation(); event.preventDefault(); moveu = false; } }, true);
   }
 
   // ---------------- Exportação ----------------

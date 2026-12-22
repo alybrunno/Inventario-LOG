@@ -42,16 +42,29 @@
     return snap.exists ? { id: snap.id, ...snap.data() } : null;
   }
 
+  // Executa as consultas por blocos com no máximo 6 em paralelo, preservando a ordem dos resultados.
+  async function emParalelo(itens, tarefa, limite = 6) {
+    const resultados = new Array(itens.length);
+    let proximo = 0;
+    const trabalhadores = Array.from({ length: Math.min(limite, itens.length) }, async () => {
+      while (proximo < itens.length) { const indice = proximo++; resultados[indice] = await tarefa(itens[indice]); }
+    });
+    await Promise.all(trabalhadores);
+    return resultados;
+  }
+
   async function getPacotes(ids) {
     // Firestore 'in' limita a 10; faz em blocos
     ids = ids.map(normalizeId).filter(Boolean);
-    const out = [];
-    for (let i = 0; i < ids.length; i += 10) {
-      const chunk = ids.slice(i, i + 10);
+    const blocos = [];
+    for (let i = 0; i < ids.length; i += 10) blocos.push(ids.slice(i, i + 10));
+    const porBloco = await emParalelo(blocos, async chunk => {
       const snap = await col.pacotes().where(firebase.firestore.FieldPath.documentId(), 'in', chunk).get();
-      snap.forEach(d => out.push({ id: d.id, ...d.data() }));
-    }
-    return out;
+      const lista = [];
+      snap.forEach(d => lista.push({ id: d.id, ...d.data() }));
+      return lista;
+    });
+    return porBloco.flat();
   }
 
   async function listPacotes() {
@@ -306,12 +319,16 @@
   }
 
   async function operadoresRegistroFisico(ids) {
-    const eventos = [];
     const unicos = [...new Set(ids.map(normalizeId).filter(Boolean))];
-    for (let i = 0; i < unicos.length; i += 10) {
-      const snap = await col.historico().where('id_pacote', 'in', unicos.slice(i, i + 10)).get();
-      snap.forEach(doc => { const ev = doc.data(); if (ev.tipo === 'registro_fisico') eventos.push(ev); });
-    }
+    const blocos = [];
+    for (let i = 0; i < unicos.length; i += 10) blocos.push(unicos.slice(i, i + 10));
+    const porBloco = await emParalelo(blocos, async bloco => {
+      const snap = await col.historico().where('id_pacote', 'in', bloco).get();
+      const encontrados = [];
+      snap.forEach(doc => { const ev = doc.data(); if (ev.tipo === 'registro_fisico') encontrados.push(ev); });
+      return encontrados;
+    });
+    const eventos = porBloco.flat();
     const result = Object.create(null);
     eventos.forEach(ev => {
       const data = ev.data_hora && ev.data_hora.toDate ? ev.data_hora.toDate().getTime() : 0;

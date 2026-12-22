@@ -116,7 +116,9 @@
   }
 
   // ---- Toast ----
+  let toastCount = 0;
   function toast(msg, type = '', ms = 3200) {
+    toastCount++;
     const c = document.getElementById('toast-container');
     const t = el('div', { class: 'toast ' + type, text: msg });
     c.appendChild(t);
@@ -342,9 +344,20 @@
 
   // ---- Sound feedback ----
   let audioCtx = null;
-  function beep(ok = true) {
+  let beepCount = 0;
+  // Cria/retoma o AudioContext (iOS/Chrome só liberam áudio após um gesto do usuário).
+  function primeAudio() {
     try {
       audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    } catch (e) { /* silencioso */ }
+  }
+  ['pointerdown', 'touchend', 'keydown'].forEach(tipo => document.addEventListener(tipo, primeAudio, { passive: true }));
+  function beep(ok = true) {
+    beepCount++;
+    try { if (navigator.vibrate) navigator.vibrate(ok ? 40 : [90, 60, 90]); } catch (e) { /* silencioso */ }
+    try {
+      primeAudio();
       const o = audioCtx.createOscillator();
       const g = audioCtx.createGain();
       o.connect(g); g.connect(audioCtx.destination);
@@ -369,6 +382,6 @@
     STATUS, STATUS_ORDER, FINALIZADOS, STATUS_CLASS, normalizarStatus, statusBadge, tentativasRealizadas,
     el, $, $$, escapeHtml, MOTIVOS, motivoOptions, toast, modal, confirmDialog,
     extractCity, todayISO, parseDateFlexible, daysBetween, fmtDate, fmtDateTime,
-    parseCSV, pacoteCampos, pacoteLink, pacoteDetalhes, enriquecerPacotes, beep, uid, normalizeId, extrairIdRegistro, debounce
+    parseCSV, pacoteCampos, pacoteLink, pacoteDetalhes, enriquecerPacotes, beep, primeAudio, feedbackStamp: () => toastCount + beepCount, uid, normalizeId, extrairIdRegistro, debounce
   };
 })();

@@ -5,6 +5,44 @@
   const { el, $, toast, beep, statusBadge, escapeHtml, confirmDialog, fmtDateTime, normalizeId } = window.U;
   const S = window.U.STATUS;
 
+  function carregarOperadores(pacotes, detalhes, body, renderizar) {
+    if (!pacotes.length) return;
+    const pendentes = pacotes.map(pacote => ({ ...pacote, _registroFisico: { nome: 'Consultando…', uid: 'Consultando…' } }));
+    pendentes.forEach(pacote => detalhes.set(pacote.id, pacote));
+    renderizar();
+    const renderizarPreservandoDetalhes = () => {
+      const abertos = new Set([...body.querySelectorAll('.list-item-pacote')]
+        .filter(item => item.querySelector('details')?.open)
+        .map(item => item.querySelector('.mono')?.textContent));
+      renderizar();
+      body.querySelectorAll('.list-item-pacote').forEach(item => {
+        if (abertos.has(item.querySelector('.mono')?.textContent)) {
+          const detalhes = item.querySelector('details');
+          if (detalhes) detalhes.open = true;
+        }
+      });
+    };
+    U.enriquecerPacotes(pacotes, { notificar: false }).then(resultado => {
+      if (!body.isConnected) return;
+      let mudou = false;
+      resultado.forEach((pacote, indice) => {
+        if (detalhes.get(pacote.id) === pendentes[indice]) { detalhes.set(pacote.id, pacote); mudou = true; }
+      });
+      if (mudou) renderizarPreservandoDetalhes();
+    }).catch(error => {
+      console.error('Falha ao consultar operadores do registro físico:', error);
+      if (!body.isConnected) return;
+      let mudou = false;
+      pendentes.forEach(pacote => {
+        if (detalhes.get(pacote.id) === pacote) {
+          detalhes.set(pacote.id, { ...pacote, _registroFisico: { nome: 'Consulta indisponível', uid: 'Consulta indisponível' } });
+          mudou = true;
+        }
+      });
+      if (mudou) renderizarPreservandoDetalhes();
+    });
+  }
+
   async function render(container) {
     container.innerHTML = `
       <h2 class="page-title">Devoluções</h2>
@@ -107,7 +145,7 @@
     }
 
     const jaIncluidos = new Set(incluidos);
-    const detalhesPacotes = new Map((await U.enriquecerPacotes(await DB.getPacotes(incluidos))).map(p => [p.id, p]));
+    const detalhesPacotes = new Map((await DB.getPacotes(incluidos)).map(p => [p.id, p]));
     const body = el('div');
     body.innerHTML = `
       <p class="muted small">Bipe cada pacote para adicioná-lo à devolução. Cada pacote incluído fica "Pacote Aguardando Devolução".</p>
@@ -138,29 +176,35 @@
         const it = el('div', { class: 'list-item list-item-pacote' });
         it.innerHTML = `<span class="mono grow">${escapeHtml(id)}</span>${statusBadge(S.AGUARDANDO_DEV)}${detalhesPacotes.has(id) ? U.pacoteDetalhes(detalhesPacotes.get(id)) : 'Pacote atual não encontrado'}`;
         const rm = el('button', { class: 'btn btn-ghost btn-sm', text: '✕' });
-        rm.addEventListener('click', () => { incluidos = incluidos.filter(x => x !== id); renderIncluidos(); });
+        rm.addEventListener('click', () => { incluidos = incluidos.filter(x => x !== id); detalhesPacotes.delete(id); renderIncluidos(); });
         it.appendChild(rm);
         wrap.appendChild(it);
       });
     };
     renderIncluidos();
+    carregarOperadores([...detalhesPacotes.values()], detalhesPacotes, body, renderIncluidos);
 
     Scanner.mount($('#dev-scanner', body), async (id, isCurrent) => {
       id = U.extrairIdRegistro(id);
       if (!id) { beep(false); toast('Informe um ID com pelo menos 11 dígitos numéricos.', 'warn'); return; }
       if (incluidos.includes(id)) { toast('Pacote já incluído.', 'warn'); beep(false); return; }
-      const pacote = await DB.getPacote(id);
+      let pacote;
+      try { pacote = await DB.getPacote(id); }
+      catch (error) {
+        console.error('Falha ao consultar pacote:', error);
+        if (isCurrent()) { beep(false); toast('Não foi possível consultar o pacote. Verifique a conexão e tente novamente.', 'error', 6000); }
+        return;
+      }
       if (!isCurrent()) return;
       if (!pacote) { toast(`Pacote ${id} não existe no inventário.`, 'error'); beep(false); return; }
       if (pacote.reserva_ativa) { toast('Pacote reservado em outro grupo.', 'error'); beep(false); return; }
-      const [detalhe] = await U.enriquecerPacotes([pacote]);
-      if (!isCurrent()) return;
       if (incluidos.includes(id)) { toast('Pacote já incluído.', 'warn'); beep(false); return; }
-      detalhesPacotes.set(id, detalhe);
+      detalhesPacotes.set(id, pacote);
       incluidos.push(id);
       beep(true);
       toast(`Pacote ${id} incluído.`, 'ok');
       renderIncluidos();
+      carregarOperadores([pacote], detalhesPacotes, body, renderIncluidos);
     });
 
     async function salvar() {
@@ -198,7 +242,7 @@
     const lista = (dev.pacotes || []).slice();
     let conferidos = [];
     const foraDaLista = [];
-    const detalhesPacotes = new Map((await U.enriquecerPacotes(await DB.getPacotes(lista))).map(p => [p.id, p]));
+    const detalhesPacotes = new Map((await DB.getPacotes(lista)).map(p => [p.id, p]));
 
     const body = el('div');
     body.innerHTML = `
@@ -243,8 +287,9 @@
       });
     };
     renderPend();
+    carregarOperadores([...detalhesPacotes.values()], detalhesPacotes, body, renderPend);
 
-    Scanner.mount($('#conf-scanner', body), async (id, isCurrent, signal, startSaving) => {
+    Scanner.mount($('#conf-scanner', body), async (id, isCurrent, signal, startSaving, aguardarDecisao) => {
       id = U.extrairIdRegistro(id);
       if (!id) { beep(false); toast('Informe um ID com pelo menos 11 dígitos numéricos.', 'warn'); return; }
       if (lista.includes(id)) {
@@ -256,7 +301,7 @@
       } else {
         // RN-08: nunca adiciona silenciosamente
         beep(false);
-        const ok = await confirmDialog(`⚠ Pacote ${id} NÃO está nesta devolução! Deseja criar uma NOVA devolução para ele?`, { title: 'Pacote fora da lista', signal });
+        const ok = await aguardarDecisao(() => confirmDialog(`⚠ Pacote ${id} NÃO está nesta devolução! Deseja criar uma NOVA devolução para ele?`, { title: 'Pacote fora da lista', signal }));
         if (!isCurrent()) return;
         if (!foraDaLista.includes(id)) foraDaLista.push(id);
         renderPend();

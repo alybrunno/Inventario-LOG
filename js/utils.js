@@ -290,13 +290,13 @@
     return `<div>${pacoteLink(p.id || p.id_pacote)} ${p.status === STATUS.PARA_DEVOLUCAO || p.precisa_devolucao === true && p.status === STATUS.NO_PISO ? '<span class="badge badge-devolucao">Enviar para devolução</span>' : ''} ${p.pacote_faltante === true ? '<span class="badge badge-devolucao">Pacote faltante</span>' : ''}</div><details><summary>Dados completos: ${escapeHtml(p.id || p.id_pacote || 'Não informado')}</summary><div style="white-space:normal;overflow-wrap:anywhere">${pacoteCampos(p).map(([nome, valor]) => `<div><b>${escapeHtml(nome)}:</b> ${escapeHtml(valor)}</div>`).join('')}</div></details>`;
   }
 
-  async function enriquecerPacotes(pacotes) {
+  async function enriquecerPacotes(pacotes, { notificar = true } = {}) {
     try {
       const operadores = await DB.operadoresRegistroFisico(pacotes.map(p => p.id || p.id_pacote));
       return pacotes.map(p => ({ ...p, _registroFisico: operadores[p.id || p.id_pacote] }));
     } catch (e) {
       console.error('Falha ao consultar operadores do registro físico:', e);
-      toast('Não foi possível consultar os operadores de registro físico.', 'warn');
+      if (notificar) toast('Não foi possível consultar os operadores de registro físico.', 'warn');
       return pacotes.map(p => ({ ...p, _registroFisico: { nome: 'Consulta indisponível', uid: 'Consulta indisponível' } }));
     }
   }

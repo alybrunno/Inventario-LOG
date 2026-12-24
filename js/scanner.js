@@ -61,7 +61,8 @@
       if (code) { operation.code = code; emAndamento.set(code, operation); }
       const marca = window.U.feedbackStamp();
       let encerrou = false;
-      const watchdog = setTimeout(() => {
+      let watchdog;
+      const iniciarWatchdog = () => { watchdog = setTimeout(() => {
         // Nao interrompe se ja estiver gravando (evita registro pela metade/duplicado); so libera a consulta travada.
         if (saving || !operation.valid) return;
         encerrou = true;
@@ -71,9 +72,21 @@
         toast('A leitura de ' + (code || 'pacote') + ' demorou demais e foi cancelada. Verifique a conexão e bipe novamente.', 'error', 8000);
         cancelOperation(operation);
         mountState.syncSaving();
-      }, PROCESS_TIMEOUT_MS);
+      }, PROCESS_TIMEOUT_MS); };
+      const aguardarDecisao = async tarefa => {
+        clearTimeout(watchdog);
+        if (mountState.cameraOperation === operation) processing.hidden = true;
+        try { return await tarefa(); }
+        finally {
+          if (isCurrent()) {
+            if (mountState.cameraOperation === operation) processing.hidden = false;
+            iniciarWatchdog();
+          }
+        }
+      };
+      iniciarWatchdog();
       try {
-        await onScan(code, isCurrent, operation.controller.signal, () => isCurrent() ? startSaving(operation) : null);
+        await onScan(code, isCurrent, operation.controller.signal, () => isCurrent() ? startSaving(operation) : null, aguardarDecisao);
         if (!encerrou && isCurrent() && window.U.feedbackStamp() === marca) toast('Leitura concluída' + (code ? ': ' + code : '') + '.', 'ok', 1800);
       } catch (error) {
         console.error('Falha ao processar leitura:', error);
@@ -168,12 +181,11 @@
         beep(true);
         toast('Lido: ' + code, 'ok', 1500);
         try {
-          // 2) Fecha a camera, mas nunca fica refem dela: finish() tem limite de tempo.
-          const closed = await finish(active);
-          if (!closed) toast('Leitura registrada, mas a câmera não foi liberada. Feche a aba se ela continuar ligada.', 'warn', 5000);
+          finish(active).then(closed => {
+            if (!closed && isMounted()) toast('A câmera não foi liberada. Feche a aba se ela continuar ligada.', 'warn', 5000);
+          }).catch(error => console.error('Falha ao encerrar a câmera:', error));
           if (!active.cancelled && operation.valid) {
             processingText.textContent = 'Consultando e processando leitura…';
-            // 3) PROCESSANDO -> sucesso/erro (deliver garante o desfecho e tem watchdog).
             await deliver(code, operation);
           }
         } catch (error) {

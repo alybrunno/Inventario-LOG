@@ -15,6 +15,7 @@
   let sessao = []; // pacotes conferidos nesta sessão: {id, motivo_real, motorista}
   let sessaoId;
   let salvando = false;
+  let leituraAtual = 0;
 
   async function render(container) {
     sessao = [];
@@ -42,10 +43,11 @@
       </div>
     `;
 
-    Scanner.mount($('#scanner-mount', container), (id, isCurrent, signal) => onScan(id, container, isCurrent, signal));
+    Scanner.mount($('#scanner-mount', container), (id, isCurrent, signal, startSaving, aguardarDecisao) => onScan(id, container, isCurrent, signal, aguardarDecisao));
     $('#gerar-comprovante', container).addEventListener('click', () => gerarComprovante(container));
     $('#nova-sessao', container).addEventListener('click', () => {
       if (salvando) { toast('Aguarde a confirmação em andamento.', 'warn'); return; }
+      leituraAtual++;
       sessao = []; sessaoId = DB.novoIdComprovante();
       $('#form-area', container).innerHTML = '<p class="empty">Bipe um pacote para começar.</p>';
       renderSessao(container);
@@ -54,7 +56,8 @@
     renderSessao(container);
   }
 
-  async function onScan(id, container, isCurrent, signal) {
+  async function onScan(id, container, isCurrent, signal, aguardarDecisao) {
+    const leitura = ++leituraAtual;
     if (salvando) { toast('Aguarde a confirmação em andamento.', 'warn'); return; }
     id = extrairIdRegistro(id);
     if (!id) { beep(false); toast('Informe um ID com pelo menos 11 dígitos numéricos.', 'warn'); return; }
@@ -65,26 +68,32 @@
       if (isCurrent()) toast('Não foi possível consultar o pacote. Verifique a conexão e tente novamente.', 'error', 6000);
       return;
     }
-    if (!isCurrent()) return;
+    if (!isCurrent() || leitura !== leituraAtual) return;
 
     if (!pacote) {
       beep(false);
-      const ok = await confirmDialog(`Pacote ${id} não existe no inventário. Deseja registrar pacote não existente no inventário?`, { title: 'Pacote não encontrado', signal });
-      if (!ok || !isCurrent()) return;
+      const ok = await aguardarDecisao(() => confirmDialog(`Pacote ${id} não existe no inventário. Deseja registrar pacote não existente no inventário?`, { title: 'Pacote não encontrado', signal }));
+      if (!ok || !isCurrent() || leitura !== leituraAtual) return;
       pacote = { id, id_pacote: id, status: null, motivo_sistematico: '', motorista: '', _novo: true };
     }
     if (pacote.reserva_ativa) { beep(false); $('#form-area', container).innerHTML = '<p>Pacote reservado em outro grupo. Conclua a conferência antes do registro físico.</p>'; return; }
-    if (!pacote._novo) {
-      try { [pacote] = await U.enriquecerPacotes([pacote]); }
-      catch (error) {
-        console.error('Falha ao carregar dados do pacote:', error);
-        if (isCurrent()) toast('Não foi possível carregar os dados do pacote. Tente novamente.', 'error', 6000);
-        return;
-      }
-      if (!isCurrent()) return;
-    }
     if (U.tentativasRealizadas(pacote) >= 3) beep(false);
-    showForm(container, pacote);
+    const info = showForm(container, pacote._novo ? pacote : { ...pacote, _registroFisico: { nome: 'Consultando…', uid: 'Consultando…' } });
+    if (!pacote._novo) {
+      const indisponivel = { ...pacote, _registroFisico: { nome: 'Consulta indisponível', uid: 'Consulta indisponível' } };
+      const atualizarDetalhes = detalhe => {
+        if (info.isConnected) $('.registro-detalhes', info).innerHTML = U.pacoteDetalhes(detalhe);
+      };
+      const limite = setTimeout(() => atualizarDetalhes(indisponivel), 20000);
+      U.enriquecerPacotes([pacote], { notificar: false }).then(detalhe => {
+        clearTimeout(limite);
+        atualizarDetalhes(detalhe[0]);
+      }).catch(error => {
+        clearTimeout(limite);
+        console.error('Falha ao consultar operadores do registro físico:', error);
+        atualizarDetalhes(indisponivel);
+      });
+    }
   }
 
   function showForm(container, pacote) {
@@ -95,7 +104,7 @@
       <div><b>Status atual:</b> ${pacote.status ? statusBadge(pacote.status) : '<i>novo</i>'}</div>
       <div><b>Rota:</b> ${escapeHtml(pacote.rota || '—')} &nbsp; <b>Cidade:</b> ${escapeHtml(pacote.cidade || '—')}</div>
       <div><b>Tentativas:</b> ${escapeHtml(pacote.tentativa_numero ?? 'Não informado')}</div>
-      ${U.tentativasRealizadas(pacote) >= 3 ? '<div class="aviso-devolucao" role="alert">ATENÇÃO: 3 tentativas esgotadas — separar para DEVOLUÇÃO<br><span class="badge badge-devolucao">Enviar para devolução</span></div>' : ''}${U.pacoteDetalhes(pacote)}`;
+      ${U.tentativasRealizadas(pacote) >= 3 ? '<div class="aviso-devolucao" role="alert">ATENÇÃO: 3 tentativas esgotadas — separar para DEVOLUÇÃO<br><span class="badge badge-devolucao">Enviar para devolução</span></div>' : ''}<div class="registro-detalhes">${U.pacoteDetalhes(pacote)}</div>`;
     formArea.appendChild(info);
 
     const form = el('form');
@@ -128,6 +137,7 @@
       await confirmar(container, pacote, form);
     });
     formArea.appendChild(form);
+    return info;
   }
 
   async function confirmar(container, pacote, form) {

@@ -31,12 +31,14 @@
     if (mounted) { mounted.valid = false; mounted.cancel(); }
     container.innerHTML = '';
     const mountState = { valid: true, operations: new Set(), cameraOperation: null };
+    const emAndamento = new Map();
     mounted = mountState;
     const isMounted = () => mountState.valid && container.isConnected && !!window.Auth && !!Auth.current();
     const cancelOperation = operation => {
       if (!operation) return;
       operation.valid = false;
       operation.controller.abort();
+      if (operation.code && emAndamento.get(operation.code) === operation) emAndamento.delete(operation.code);
       mountState.operations.delete(operation);
       if (mountState.cameraOperation === operation) { mountState.cameraOperation = null; if (!saving) processing.hidden = true; }
     };
@@ -49,7 +51,6 @@
       if (camera) { cancelCameraOperation(); mountState.cameraOperation = operation; }
       return operation;
     };
-    const emAndamento = new Set();
     const deliver = async (code, operation) => {
       const isCurrent = () => operation.valid && isMounted();
       if (!isCurrent()) {
@@ -57,7 +58,7 @@
         return;
       }
       if (code && emAndamento.has(code)) { toast('Leitura de ' + code + ' já está em processamento.', 'warn'); return; }
-      if (code) emAndamento.add(code);
+      if (code) { operation.code = code; emAndamento.set(code, operation); }
       const marca = window.U.feedbackStamp();
       let encerrou = false;
       const watchdog = setTimeout(() => {
@@ -79,7 +80,7 @@
         if (!encerrou && isCurrent()) { beep(false); toast('Não foi possível processar a leitura. Tente novamente.', 'error', 6000); }
       } finally {
         clearTimeout(watchdog);
-        if (code) emAndamento.delete(code);
+        if (code && emAndamento.get(code) === operation) emAndamento.delete(code);
       }
     };
     const manualWrap = el('div', { class: 'scan-manual' });
@@ -292,7 +293,7 @@
         }
       }
       if (active.instance) {
-        try { await active.instance.clear(); } catch (error) { console.error('Falha ao limpar o leitor:', error); }
+        try { await withTimeout(Promise.resolve().then(() => active.instance.clear()), STOP_TIMEOUT_MS, 'clear() não respondeu'); } catch (error) { console.error('Falha ao limpar o leitor:', error); }
       }
       active.overlay.remove();
       if (session === active) session = null;

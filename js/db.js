@@ -243,6 +243,7 @@
       const statusAnterior = statusExistente || statusInformado;
       if (!statusExistente && (!statusInformado || !Object.values(STATUS).includes(statusInformado) || statusInformado === STATUS.NO_PISO)) throw new Error('Informe um status anterior válido antes de registrar.');
       const dados = { ...extra, atualizado_em: now() };
+      if (snap.exists) delete dados.data_rota;
       const cidadeInformada = typeof dados.cidade === 'string' ? dados.cidade.trim() : '';
       const cidadeRegistrada = cidadeInformada || (snap.exists && snap.data().cidade) || null;
       if (cidadeInformada) dados.cidade = cidadeInformada;

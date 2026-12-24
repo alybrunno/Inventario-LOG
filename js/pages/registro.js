@@ -113,6 +113,7 @@
       <label>Cidade
         ${pacote._novo ? `<select id="f-cidade"><option value="">Selecione a cidade</option>${CIDADES.map(cidade => `<option value="${escapeHtml(cidade)}">${escapeHtml(cidade)}</option>`).join('')}</select>` : `<input type="text" id="f-cidade" value="${escapeHtml(pacote.cidade || '')}" />`}
       </label>
+      ${pacote._novo ? '<label>Data da rota <input type="date" id="f-data-rota" /></label>' : ''}
       <label>Tentou entregar? (tentativa de reversão)
         <select id="f-reversao">
           <option value="">Selecione</option>
@@ -147,6 +148,8 @@
       bipado_fisicamente: true,
       status: S.NO_PISO
     };
+    const dataRota = $('#f-data-rota', form);
+    if (dataRota && dataRota.value) extra.data_rota = dataRota.value;
     const seletorStatus = $('#f-status-anterior', form);
     const statusAnterior = seletorStatus ? seletorStatus.value : null;
     if (seletorStatus && !statusAnterior) { toast('Informe o status anterior.', 'warn'); return; }

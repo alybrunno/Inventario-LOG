@@ -146,8 +146,8 @@
     renderIncluidos();
 
     Scanner.mount($('#dev-scanner', body), async (id, isCurrent) => {
-      id = normalizeId(id);
-      if (!id) return;
+      id = U.extrairIdRegistro(id);
+      if (!id) { beep(false); toast('Informe um ID com pelo menos 11 dígitos numéricos.', 'warn'); return; }
       if (incluidos.includes(id)) { toast('Pacote já incluído.', 'warn'); beep(false); return; }
       const pacote = await DB.getPacote(id);
       if (!isCurrent()) return;
@@ -155,9 +155,11 @@
       if (pacote.reserva_ativa) { toast('Pacote reservado em outro grupo.', 'error'); beep(false); return; }
       const [detalhe] = await U.enriquecerPacotes([pacote]);
       if (!isCurrent()) return;
+      if (incluidos.includes(id)) { toast('Pacote já incluído.', 'warn'); beep(false); return; }
       detalhesPacotes.set(id, detalhe);
       incluidos.push(id);
       beep(true);
+      toast(`Pacote ${id} incluído.`, 'ok');
       renderIncluidos();
     });
 
@@ -243,8 +245,8 @@
     renderPend();
 
     Scanner.mount($('#conf-scanner', body), async (id, isCurrent, signal, startSaving) => {
-      id = normalizeId(id);
-      if (!id) return;
+      id = U.extrairIdRegistro(id);
+      if (!id) { beep(false); toast('Informe um ID com pelo menos 11 dígitos numéricos.', 'warn'); return; }
       if (lista.includes(id)) {
         if (conferidos.includes(id)) { toast('Já conferido.', 'warn'); return; }
         conferidos.push(id);

@@ -300,18 +300,36 @@
     setTimeout(() => w.print(), 350);
   }
 
-  function exportPdf(data) {
+  async function exportPdf(data) {
     const jsPDFns = window.jspdf;
     if (!jsPDFns || !jsPDFns.jsPDF) { toast('jsPDF não carregou (sem internet?).', 'error'); return; }
+    const logo = new Image();
+    try {
+      await new Promise((resolve, reject) => {
+        logo.onload = resolve;
+        logo.onerror = reject;
+        logo.src = 'assets/logo-devolucao.png';
+      });
+    } catch (error) {
+      toast('Não foi possível carregar a marca para o PDF.', 'error');
+      return;
+    }
     const doc = new jsPDFns.jsPDF({ unit: 'pt', format: 'a4' });
     const M = 40; let y = M;
-    doc.setFillColor(29, 53, 87); doc.rect(M, y, 34, 34, 'F');
-    doc.setTextColor(255); doc.setFont('helvetica', 'bold'); doc.setFontSize(14);
-    doc.text('LOG', M + 17, y + 22, { align: 'center' });
-    doc.setTextColor(0); doc.setFontSize(16);
-    doc.text('Comprovante de Devolução', M + 46, y + 14);
+    const logoHeight = 34;
+    const logoWidth = logoHeight * logo.naturalWidth / logo.naturalHeight;
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(16);
+    const title = 'LOG Inventário';
+    const groupWidth = logoWidth + 12 + doc.getTextWidth(title);
+    const groupX = (doc.internal.pageSize.getWidth() - groupWidth) / 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = 256; canvas.height = Math.round(256 * logo.naturalHeight / logo.naturalWidth);
+    canvas.getContext('2d').drawImage(logo, 0, 0, canvas.width, canvas.height);
+    doc.addImage(canvas.toDataURL('image/png'), 'PNG', groupX, y, logoWidth, logoHeight);
+    doc.setTextColor(0);
+    doc.text(title, groupX + logoWidth + 12, y + 13);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(90);
-    doc.text('Inventário LOG — Centro Logístico', M + 46, y + 28);
+    doc.text('Comprovante de Devolução', groupX + logoWidth + 12, y + 28);
     doc.setTextColor(0); y += 54;
     doc.setDrawColor(29, 53, 87); doc.setLineWidth(1.3); doc.line(M, y, 555, y); y += 18;
 
@@ -334,7 +352,6 @@
     doc.setFont('helvetica', 'normal'); y += 18;
 
     data.pacotes.forEach(p => {
-      if (y > 780) { doc.addPage(); y = M; }
       const cells = [p.id, fmtDate(p.data_rota), p.motivo_sistematico || '—', p.motivo_real || '—', p.transportadora || '—'];
       let maxLines = 1;
       const wrapped = cells.map((c, i) => {
@@ -342,12 +359,14 @@
         maxLines = Math.max(maxLines, lines.length);
         return lines;
       });
-      wrapped.forEach((lines, i) => doc.text(lines, colX[i] + 3, y));
       const rowH = maxLines * 11 + 4;
+      if (y + rowH > doc.internal.pageSize.getHeight() - M) { doc.addPage(); y = M; }
+      wrapped.forEach((lines, i) => doc.text(lines, colX[i] + 3, y));
       doc.setDrawColor(200); doc.line(M, y + rowH - 10, 555, y + rowH - 10);
       y += rowH;
     });
 
+    if (y + 54 > doc.internal.pageSize.getHeight() - M) { doc.addPage(); y = M; }
     y += 40;
     doc.text('_____________________________', M, y);
     doc.text('_____________________________', M + 280, y);

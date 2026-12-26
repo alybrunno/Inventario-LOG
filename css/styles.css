@@ -250,7 +250,7 @@ td.row-actions { display: flex; gap: .4rem; flex-wrap: wrap; }
 /* ---------- Toast ---------- */
 .toast-container {
   position: fixed; bottom: 1rem; left: 50%; transform: translateX(-50%);
-  z-index: 200; display: flex; flex-direction: column; gap: .5rem; width: calc(100% - 2rem); max-width: 400px;
+  z-index: 200; display: flex; flex-direction: column; gap: .5rem; width: calc(100% - 2rem); max-width: 400px; pointer-events: none;
 }
 .toast {
   background: #222c3a; color: #fff; padding: .7rem 1rem; border-radius: 10px;

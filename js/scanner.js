@@ -4,11 +4,11 @@
    Expõe Scanner.mount(container, onScan) e Scanner.stop()
    ============================================================ */
 (function () {
-  const { el, toast, beep, normalizeId } = window.U;
+  const { el, toast, beep, extrairIdRegistro } = window.U;
 
   // Tempos de seguranca: nenhuma etapa da leitura pode ficar pendurada sem feedback ao operador.
   const START_TIMEOUT_MS = 25000;   // abrir a camera (inclui o pedido de permissao)
-  const STOP_TIMEOUT_MS = 3500;     // fechar a camera (stop() pode nunca resolver no iOS)
+  const STOP_TIMEOUT_MS = 1500;     // fechar a camera (stop() pode nunca resolver no iOS)
   const PROCESS_TIMEOUT_MS = 20000; // consulta/processamento da leitura (rede lenta/offline)
 
   function withTimeout(promise, ms, message) {
@@ -19,7 +19,7 @@
 
   let session = null;
   let mounted = null;
-  let cameraBlocked = false;
+  let readerSequence = 0;
   let saving = null;
 
   function supported() {
@@ -99,15 +99,17 @@
     const manualWrap = el('div', { class: 'scan-manual' });
     const input = el('input', { type: 'text', placeholder: 'Digite ou bipe o ID do pacote', autocomplete: 'off' });
     const addBtn = el('button', { class: 'btn btn-primary', text: 'OK' });
-    const submitManual = () => {
+    const submitManual = (rawValue, cameraOperation) => {
       if (saving) return;
-      const value = normalizeId(input.value);
-      cancelCameraOperation();
-      const operation = beginOperation(false);
-      deliver(value, operation).finally(() => cancelOperation(operation));
-      if (value) { input.value = ''; input.focus(); }
+      const value = extrairIdRegistro(rawValue === undefined ? input.value : rawValue);
+      if (!value) { beep(false); toast('Informe um ID com pelo menos 11 dígitos numéricos.', 'warn'); return; }
+      if (!cameraOperation) cancelCameraOperation();
+      const operation = cameraOperation || beginOperation(false);
+      if (!operation.valid || !isMounted()) return;
+      if (!cameraOperation) { input.value = ''; input.focus(); }
+      return deliver(value, operation).finally(() => cancelOperation(operation));
     };
-    addBtn.addEventListener('click', submitManual);
+    addBtn.addEventListener('click', () => submitManual());
     input.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); submitManual(); } });
     manualWrap.appendChild(input);
     manualWrap.appendChild(addBtn);
@@ -147,14 +149,13 @@
 
     toggleBtn.addEventListener('click', async () => {
       if (session || saving) return;
-      if (cameraBlocked) { toast('Não foi possível liberar a câmera. Feche a aba antes de tentar novamente.', 'error', 6000); return; }
       if (!supported()) {
         toast('Câmera não suportada neste navegador. Use a entrada manual ou um leitor USB.', 'warn', 4500);
         return;
       }
       cancelCameraOperation();
       const overlay = el('div', { class: 'camera-overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Leitor de câmera' });
-      const reader = el('div', { id: 'reader', class: 'camera-reader' });
+      const reader = el('div', { id: 'reader-' + (++readerSequence), class: 'camera-reader' });
       const closeBtn = el('button', { class: 'camera-close', type: 'button', 'aria-label': 'Fechar câmera', text: '✕ Fechar' });
       const feedback = el('div', { class: 'camera-feedback', role: 'status', 'aria-live': 'polite', text: 'Aponte a câmera para o código do pacote' });
       overlay.appendChild(reader);
@@ -172,21 +173,23 @@
       const handleDecoded = async decoded => {
         if (active.ending || active.decoded) return;
         active.decoded = true;
-        const code = normalizeId(decoded);
+        const code = extrairIdRegistro(decoded);
         const operation = beginOperation(true);
         // 1) LIDO: feedback imediato (som + vibracao + toast + faixa de processamento), antes de qualquer espera.
-        processingText.textContent = 'Lido: ' + code + ' — processando…';
+        processingText.textContent = code ? 'Lido: ' + code + ' — processando…' : 'Código inválido — encerrando câmera…';
         processing.hidden = false;
-        feedback.textContent = 'Leitura realizada';
-        beep(true);
-        toast('Lido: ' + code, 'ok', 1500);
+        feedback.textContent = code ? 'Leitura realizada' : 'Código inválido';
+        beep(!!code);
+        if (code) toast('Lido: ' + code, 'ok', 1500);
         try {
-          finish(active).then(closed => {
-            if (!closed && isMounted()) toast('A câmera não foi liberada. Feche a aba se ela continuar ligada.', 'warn', 5000);
-          }).catch(error => console.error('Falha ao encerrar a câmera:', error));
-          if (!active.cancelled && operation.valid) {
+          const closed = await finish(active);
+          if (!closed) {
+            if (isMounted()) toast('Não foi possível encerrar a câmera. Feche a aba ou use a entrada manual.', 'error', 6000);
+            return;
+          }
+          if (!active.cancelled && operation.valid && isMounted()) {
             processingText.textContent = 'Consultando e processando leitura…';
-            await deliver(code, operation);
+            await submitManual(code, operation);
           }
         } catch (error) {
           console.error('Falha ao concluir leitura da câmera:', error);
@@ -200,7 +203,7 @@
         feedback.textContent = 'Iniciando câmera…';
         const F = window.Html5QrcodeSupportedFormats;
         const formats = F ? [F.CODE_128, F.CODE_39, F.CODE_93, F.EAN_13, F.EAN_8, F.ITF, F.UPC_A, F.UPC_E, F.CODABAR, F.QR_CODE, F.DATA_MATRIX].filter(v => v !== undefined) : undefined;
-        active.instance = new Html5Qrcode('reader', {
+        active.instance = new Html5Qrcode(reader.id, {
           verbose: false,
           // Usa o leitor nativo do navegador (BarcodeDetector) quando existir: bem mais rapido/preciso em codigos 1D.
           useBarCodeDetectorIfSupported: true,
@@ -217,7 +220,8 @@
           },
           handleDecoded,
           () => {}
-        ).then(() => { active.running = true; if (active.startTimedOut) { try { active.instance.stop().catch(() => {}); } catch (_) {} } });
+        ).then(() => { active.running = true; });
+        active.rawStart = rawStart;
         active.startPromise = withTimeout(rawStart, START_TIMEOUT_MS, 'A câmera demorou para iniciar. Feche e tente novamente.')
           .catch(error => { if (/demorou para iniciar/.test(error.message)) active.startTimedOut = true; throw error; });
         await active.startPromise;
@@ -263,6 +267,18 @@
     return active.running && !alreadyClosing ? closing : undefined;
   }
 
+  function releaseMedia(active) {
+    for (const video of active.overlay.querySelectorAll('video')) {
+      const stream = video.srcObject;
+      if (stream && typeof stream.getTracks === 'function') {
+        for (const track of stream.getTracks()) {
+          try { track.stop(); } catch (error) { console.error('Falha ao liberar faixa da câmera:', error); }
+        }
+      }
+      try { video.srcObject = null; } catch (error) { console.error('Falha ao desvincular câmera:', error); }
+    }
+  }
+
   function finish(active) {
     if (active.stopPromise) return active.stopPromise;
     active.ending = true;
@@ -274,42 +290,43 @@
     if (active.toggleBtn.isConnected) active.toggleBtn.focus();
     active.stopPromise = (async () => {
       let started = true;
-      try { if (active.startPromise) await active.startPromise; } catch (_) { started = false; }
-      let closed = started;
-      if (!started) {
-        for (const video of active.overlay.querySelectorAll('video')) {
-          if (video.srcObject && typeof video.srcObject.getTracks === 'function') {
-            for (const track of video.srcObject.getTracks()) {
-              try { track.stop(); } catch (error) {
-                cameraBlocked = true;
-                console.error('Falha ao liberar faixa da câmera:', error);
-                toast('Não foi possível liberar a câmera. Feche a aba antes de tentar novamente.', 'error', 6000);
-              }
-            }
+      try { if (active.startPromise) await withTimeout(active.startPromise, STOP_TIMEOUT_MS, 'A câmera não terminou de iniciar.'); }
+      catch (error) {
+        started = false;
+        if (active.startTimedOut || error.message === 'A câmera não terminou de iniciar.') active.startTimedOut = true;
+      }
+      if (!started && active.startTimedOut && active.rawStart) {
+        const cleanupLateStart = async () => {
+          releaseMedia(active);
+          if (active.instance && active.running) {
+            try { await withTimeout(Promise.resolve().then(() => active.instance.stop()), STOP_TIMEOUT_MS, 'stop() não respondeu'); }
+            catch (error) { console.error('Falha ao encerrar câmera iniciada tardiamente:', error); }
           }
-        }
+          releaseMedia(active);
+          if (active.instance) {
+            try { await withTimeout(Promise.resolve().then(() => active.instance.clear()), STOP_TIMEOUT_MS, 'clear() não respondeu'); }
+            catch (error) { console.error('Falha ao limpar leitor iniciado tardiamente:', error); }
+          }
+          releaseMedia(active);
+          active.overlay.remove();
+        };
+        active.rawStart.then(cleanupLateStart, cleanupLateStart).catch(error => console.error('Falha ao liberar câmera:', error));
+        if (session === active) session = null;
+        return false;
       }
       if (active.instance && active.running) {
-        const tracks = Array.from(active.overlay.querySelectorAll('video')).flatMap(video =>
-          video.srcObject && typeof video.srcObject.getTracks === 'function' ? video.srcObject.getTracks() : []);
-        try { await withTimeout(active.instance.stop(), STOP_TIMEOUT_MS, 'stop() não respondeu'); } catch (error) {
-          console.error('Falha ao encerrar a câmera:', error);
-          closed = tracks.length > 0;
-          for (const track of tracks) {
-            try { track.stop(); } catch (trackError) { closed = false; console.error('Falha ao liberar faixa da câmera:', trackError); }
-          }
-          if (!closed) {
-            cameraBlocked = true;
-            toast('Não foi possível liberar a câmera. Feche a aba antes de tentar novamente.', 'error', 6000);
-          }
-        }
+        try { await withTimeout(Promise.resolve().then(() => active.instance.stop()), STOP_TIMEOUT_MS, 'stop() não respondeu'); }
+        catch (error) { console.error('Falha ao encerrar a câmera:', error); }
       }
+      releaseMedia(active);
       if (active.instance) {
-        try { await withTimeout(Promise.resolve().then(() => active.instance.clear()), STOP_TIMEOUT_MS, 'clear() não respondeu'); } catch (error) { console.error('Falha ao limpar o leitor:', error); }
+        try { await withTimeout(Promise.resolve().then(() => active.instance.clear()), STOP_TIMEOUT_MS, 'clear() não respondeu'); }
+        catch (error) { console.error('Falha ao limpar o leitor:', error); }
       }
+      releaseMedia(active);
       active.overlay.remove();
       if (session === active) session = null;
-      return closed;
+      return started;
     })();
     return active.stopPromise;
   }

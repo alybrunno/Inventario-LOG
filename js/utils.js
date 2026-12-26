@@ -31,6 +31,7 @@
 
   // Status considerados "resolvidos" (não contam atraso)
   const FINALIZADOS = [STATUS.DEVOLVIDO, STATUS.ENTREGUE, STATUS.RESOLVIDO];
+  const TRANSPORTADORAS = Object.freeze(['LOG SERVIÇOS', 'MELI EXTRA']);
 
   const STATUS_CLASS = {
     [STATUS.EM_ROTA]: 'st-em-rota',
@@ -379,7 +380,7 @@
   function debounce(fn, ms = 300) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 
   window.U = {
-    STATUS, STATUS_ORDER, FINALIZADOS, STATUS_CLASS, normalizarStatus, statusBadge, tentativasRealizadas,
+    STATUS, STATUS_ORDER, FINALIZADOS, TRANSPORTADORAS, STATUS_CLASS, normalizarStatus, statusBadge, tentativasRealizadas,
     el, $, $$, escapeHtml, MOTIVOS, motivoOptions, toast, modal, confirmDialog,
     extractCity, todayISO, parseDateFlexible, daysBetween, fmtDate, fmtDateTime,
     parseCSV, pacoteCampos, pacoteLink, pacoteDetalhes, enriquecerPacotes, beep, primeAudio, feedbackStamp: () => toastCount + beepCount, uid, normalizeId, extrairIdRegistro, debounce

@@ -218,6 +218,7 @@
   }
 
   async function registrarFisico(id, extra, operador, statusInformado, comprovante = {}) {
+    if (!U.TRANSPORTADORAS.includes(extra.transportadora)) throw new Error('Selecione a transportadora.');
     try { await verificarDevolucaoLegada([id]); }
     catch (erro) {
       if (!comprovante.id) throw erro;
@@ -260,13 +261,13 @@
         status_anterior: statusAnterior,
         status_novo: dados.status || null, operador: operador ? operador.uid : null,
         operador_nome: operador ? operador.nome : null, data_hora: now(),
-        detalhes: { motivo_sistematico: dados.motivo_sistematico, motivo_real: dados.motivo_real, motorista: dados.motorista, cidade: cidadeRegistrada, tentativa_reversao: dados.tentativa_reversao, tentativa_numero: snap.exists ? (snap.data().tentativa_numero ?? null) : null, ...(precisaDevolucao ? { precisa_devolucao: true, precisa_devolucao_em: dados.precisa_devolucao_em } : {}) }
+        detalhes: { motivo_sistematico: dados.motivo_sistematico, motivo_real: dados.motivo_real, motorista: dados.motorista, cidade: cidadeRegistrada, tentativa_reversao: dados.tentativa_reversao, tentativa_numero: snap.exists ? (snap.data().tentativa_numero ?? null) : null, ...(snap.exists && (snap.data().transportadora || null) !== dados.transportadora ? { transportadora_anterior: snap.data().transportadora || null, transportadora_nova: dados.transportadora } : {}), ...(precisaDevolucao ? { precisa_devolucao: true, precisa_devolucao_em: dados.precisa_devolucao_em } : {}) }
       });
       transaction.set(comprovanteRef, {
         tipo: 'insucesso_registro', sessao_id: comprovante.sessao_id || comprovanteRef.id,
         id_pacote: normalizeId(id), pacotes: [normalizeId(id)], motorista: dados.motorista || '',
         operador: operador ? operador.uid : null, operador_nome: operador ? operador.nome : null,
-        emitido_em: now(), motivo_real: dados.motivo_real || '', cidade: cidadeRegistrada,
+        emitido_em: now(), motivo_real: dados.motivo_real || '', cidade: cidadeRegistrada, transportadora: dados.transportadora,
         tentativa_numero: snap.exists ? (snap.data().tentativa_numero ?? null) : null,
         precisa_devolucao: !!precisaDevolucao, status_novo: dados.status || null
       });
@@ -278,7 +279,7 @@
     const motorista = String(dados.motorista || '').trim();
     const dataRota = String(dados.data_rota || '').trim();
     const transportadora = dados.transportadora;
-    if (!motorista || !/^\d{4}-\d{2}-\d{2}$/.test(dataRota) || !['LOG SERVIÇOS', 'MELI EXTRA'].includes(transportadora)) throw new Error('Informe motorista, data da rota e transportadora válidos.');
+    if (!motorista || !/^\d{4}-\d{2}-\d{2}$/.test(dataRota) || !U.TRANSPORTADORAS.includes(transportadora)) throw new Error('Informe motorista, data da rota e transportadora válidos.');
     const rota = String(dados.rota || '').trim();
     const observacao = String(dados.observacao || '').trim();
     await verificarDevolucaoLegada([id]);

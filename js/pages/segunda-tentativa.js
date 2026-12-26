@@ -49,12 +49,12 @@
         area.innerHTML = `<p><b>Pacote:</b> ${escapeHtml(id)} ${statusBadge(pacote.status)}</p><p><b>Próxima saída: ${numero}ª tentativa</b></p><form id="segunda-dados">
           <label>Motorista <input id="segunda-motorista" required /></label>
           <label>Data da rota <input id="segunda-data" type="date" required value="${hoje()}" /></label>
-          <label>Transportadora <select id="segunda-transp" required><option value="">Selecione</option><option value="LOG SERVIÇOS">LOG SERVIÇOS</option><option value="MELI EXTRA">MELI EXTRA</option></select></label>
+          <label>Transportadora <select id="segunda-transp" required><option value="">Selecione</option>${U.TRANSPORTADORAS.map(transportadora => `<option value="${escapeHtml(transportadora)}">${escapeHtml(transportadora)}</option>`).join('')}</select></label>
           <label>Rota (opcional) <input id="segunda-rota" /></label>
           <label>Observação (opcional) <textarea id="segunda-observacao"></textarea></label>
           <button class="btn btn-primary btn-block" type="submit">Confirmar saída para ${numero}ª tentativa</button></form>`;
         const form = $('#segunda-dados', area);
-        $('#segunda-transp', form).value = ['LOG SERVIÇOS', 'MELI EXTRA'].includes(pacote.transportadora) ? pacote.transportadora : '';
+        $('#segunda-transp', form).value = U.TRANSPORTADORAS.includes(pacote.transportadora) ? pacote.transportadora : '';
         form.addEventListener('submit', async event => {
           event.preventDefault();
           const botao = form.querySelector('button');

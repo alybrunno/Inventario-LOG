@@ -6,24 +6,37 @@
   <meta name="theme-color" content="#1d3557" />
   <title>Inventário LOG</title>
   <script>
-    try { document.documentElement.dataset.tema = localStorage.getItem('inventariolog-tema') === 'escuro' ? 'escuro' : 'claro'; } catch (_) { document.documentElement.dataset.tema = 'claro'; }
-    document.addEventListener('DOMContentLoaded', () => {
-      const buttons = document.querySelectorAll('.theme-toggle');
-      const update = () => { const dark = document.documentElement.dataset.tema === 'escuro'; buttons.forEach(button => { button.setAttribute('aria-checked', String(dark)); button.title = dark ? 'Ativar tema claro' : 'Ativar tema escuro'; }); };
-      update();
-      buttons.forEach(button => button.addEventListener('click', () => {
-        const theme = document.documentElement.dataset.tema === 'escuro' ? 'claro' : 'escuro';
-        document.documentElement.dataset.tema = theme;
-        try { localStorage.setItem('inventariolog-tema', theme); } catch (_) {}
-        update();
-      }));
-    });
+    (() => {
+      let preferencia = 'claro';
+      try { preferencia = localStorage.getItem('inventariolog-tema') === 'escuro' ? 'escuro' : 'claro'; } catch (_) {}
+      const atualizarBotoes = () => {
+        const escuro = document.documentElement.dataset.tema === 'escuro';
+        document.querySelectorAll('.theme-toggle').forEach(button => { button.setAttribute('aria-checked', String(escuro)); button.title = escuro ? 'Ativar tema claro' : 'Ativar tema escuro'; });
+      };
+      const aplicar = tema => { document.documentElement.dataset.tema = tema; atualizarBotoes(); };
+      window.InventarioTema = {
+        claro: () => aplicar('claro'),
+        restaurar: () => {
+          try { const salvo = localStorage.getItem('inventariolog-tema'); if (salvo !== null) preferencia = salvo === 'escuro' ? 'escuro' : 'claro'; } catch (_) {}
+          aplicar(preferencia);
+        }
+      };
+      window.InventarioTema.claro();
+      document.addEventListener('DOMContentLoaded', () => {
+        atualizarBotoes();
+        document.querySelectorAll('.theme-toggle').forEach(button => button.addEventListener('click', () => {
+          preferencia = document.documentElement.dataset.tema === 'escuro' ? 'claro' : 'escuro';
+          try { localStorage.setItem('inventariolog-tema', preferencia); } catch (_) {}
+          aplicar(preferencia);
+        }));
+      });
+    })();
   </script>
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
   <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin />
   <link rel="preconnect" href="https://unpkg.com" crossorigin />
   <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin />
-  <link rel="stylesheet" href="css/styles.css?v=20261224e" />
+  <link rel="stylesheet" href="css/styles.css?v=20261226b" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" media="print" onload="this.media='all'" />
 </head>
 <body>
@@ -113,7 +126,7 @@
         <div class="sidebar-footer">
           <div class="sidebar-account"><span class="sidebar-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg></span><span id="user-badge" class="sidebar-footer-label"></span></div>
           <button class="sidebar-logout" id="logout-btn" type="button" title="Sair" aria-label="Sair"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H5v16h5M14 8l4 4-4 4M8 12h10"/></svg><span class="sidebar-footer-label">Sair</span></button>
-          <small class="sidebar-version">v2026.12.24e</small>
+          <small class="sidebar-version">v2026.12.26b</small>
         </div>
       </nav>
       <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
@@ -141,27 +154,27 @@
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
   <!-- App modules -->
-  <script src="js/firebase-config.js?v=20261224e"></script>
-  <script src="js/utils.js?v=20261224e"></script>
-  <script src="js/db.js?v=20261224e"></script>
-  <script src="js/auth.js?v=20261224e"></script>
-  <script src="js/scanner.js?v=20261224e"></script>
-  <script src="js/receipts.js?v=20261224e"></script>
-  <script src="js/router.js?v=20261224e"></script>
-  <script src="js/roteirizador-core.js?v=20261224e"></script>
-  <script src="js/roteirizador-db.js?v=20261224e"></script>
-  <script src="js/pages/roteirizador.js?v=20261224e"></script>
-  <script src="js/pages/dashboard.js?v=20261224e"></script>
-  <script src="js/pages/pacote.js?v=20261224e"></script>
-  <script src="js/pages/importar.js?v=20261224e"></script>
-  <script src="js/pages/registro.js?v=20261224e"></script>
-  <script src="js/pages/segunda-tentativa.js?v=20261224e"></script>
-  <script src="js/pages/ambulancia.js?v=20261224e"></script>
-  <script src="js/pages/devolucoes.js?v=20261224e"></script>
-  <script src="js/pages/lote.js?v=20261224e"></script>
-  <script src="js/pages/historicos.js?v=20261224e"></script>
-  <script src="js/pages/usuarios.js?v=20261224e"></script>
-  <script src="js/pages/gerenciamento.js?v=20261224e"></script>
-  <script src="js/app.js?v=20261224e"></script>
+  <script src="js/firebase-config.js?v=20261226b"></script>
+  <script src="js/utils.js?v=20261226b"></script>
+  <script src="js/db.js?v=20261226b"></script>
+  <script src="js/auth.js?v=20261226b"></script>
+  <script src="js/scanner.js?v=20261226b"></script>
+  <script src="js/receipts.js?v=20261226b"></script>
+  <script src="js/router.js?v=20261226b"></script>
+  <script src="js/roteirizador-core.js?v=20261226b"></script>
+  <script src="js/roteirizador-db.js?v=20261226b"></script>
+  <script src="js/pages/roteirizador.js?v=20261226b"></script>
+  <script src="js/pages/dashboard.js?v=20261226b"></script>
+  <script src="js/pages/pacote.js?v=20261226b"></script>
+  <script src="js/pages/importar.js?v=20261226b"></script>
+  <script src="js/pages/registro.js?v=20261226b"></script>
+  <script src="js/pages/segunda-tentativa.js?v=20261226b"></script>
+  <script src="js/pages/ambulancia.js?v=20261226b"></script>
+  <script src="js/pages/devolucoes.js?v=20261226b"></script>
+  <script src="js/pages/lote.js?v=20261226b"></script>
+  <script src="js/pages/historicos.js?v=20261226b"></script>
+  <script src="js/pages/usuarios.js?v=20261226b"></script>
+  <script src="js/pages/gerenciamento.js?v=20261226b"></script>
+  <script src="js/app.js?v=20261226b"></script>
 </body>
 </html>

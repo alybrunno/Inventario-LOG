@@ -20,7 +20,7 @@
       const grupo = grupos.get(chave);
       if (instante(doc.emitido_em) && (!instante(grupo.dataHora) || instante(doc.emitido_em) < instante(grupo.dataHora))) grupo.dataHora = doc.emitido_em;
       const pacotes = Array.isArray(doc.pacotes) ? doc.pacotes : doc.id_pacote ? [doc.id_pacote] : [];
-      pacotes.forEach(p => grupo.pacotes.push(typeof p === 'object' && p !== null ? { id: p.id || p.id_pacote || '', motivo_real: p.motivo_real || '' } : { id: String(p), motivo_real: doc.motivo_real || '' }));
+      pacotes.forEach(p => grupo.pacotes.push(typeof p === 'object' && p !== null ? { id: p.id || p.id_pacote || '', motivo_real: p.motivo_real || '', transportadora: p.transportadora || doc.transportadora || '' } : { id: String(p), motivo_real: doc.motivo_real || '', transportadora: doc.transportadora || '' }));
     });
     return [...grupos.values()].sort((a, b) => instante(b.dataHora) - instante(a.dataHora) || String(a.id).localeCompare(String(b.id)));
   }
@@ -34,7 +34,7 @@
   function comprovanteInsucesso(data) {
     const dh = fmtDateTime(data.dataHora);
     const linhasHtml = data.pacotes.map(p =>
-      `<div class="r-item"><span class="r-id">${escapeHtml(p.id)}</span></div>`).join('');
+      `<div class="r-item"><span class="r-id">${escapeHtml(p.id)}</span></div>${p.transportadora ? `<div>Transportadora: ${escapeHtml(p.transportadora)}</div>` : ''}`).join('');
 
     const html = `
       <div class="thermal" id="print-area">

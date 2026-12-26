@@ -11,6 +11,7 @@
     clearTimeout(entrance.timer);
     cancelAnimationFrame(entrance.frame);
     if (entrance.url) URL.revokeObjectURL(entrance.url);
+    if (restoreFocus && !$('#shell').hidden) window.InventarioTema.restaurar();
     entrance.overlay.remove();
     $('#app').inert = false;
     $('#modal-root').inert = false;
@@ -312,6 +313,7 @@
   }
 
   function showLogin() {
+    window.InventarioTema.claro();
     finishEntrance(false);
     if (window.Scanner) Scanner.stop();
     $('#package-search-input').value = '';
@@ -327,6 +329,7 @@
     }
     $('#view-login').hidden = true;
     $('#shell').hidden = false;
+    if (!entrance) window.InventarioTema.restaurar();
     const badge = $('#user-badge');
     badge.innerHTML = `${U.escapeHtml(user.nome)} <small>(${U.escapeHtml(user.perfil)})</small>`;
     badge.parentElement.title = `${user.nome} (${user.perfil})`;

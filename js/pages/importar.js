@@ -22,7 +22,7 @@
             <input type="date" id="imp-data" value="${todayISO()}" />
           </label>
           <label>TRANSPORTADORA
-            <select id="imp-transp"><option value="">Selecione</option><option value="LOG SERVIÇOS">LOG SERVIÇOS</option><option value="MELI EXTRA">MELI EXTRA</option></select>
+            <select id="imp-transp"><option value="">Selecione</option>${U.TRANSPORTADORAS.map(transportadora => `<option value="${escapeHtml(transportadora)}">${escapeHtml(transportadora)}</option>`).join('')}</select>
           </label>
         </div>
         <div class="btn-row">
@@ -124,7 +124,7 @@
       const transportadora = carrierInput.value;
       const operador = Auth.current();
       if (!dataRota) { toast('Informe a DATA_ROTA.', 'warn'); return; }
-      if (!['LOG SERVIÇOS', 'MELI EXTRA'].includes(transportadora)) { toast('Selecione a transportadora.', 'warn'); return; }
+      if (!U.TRANSPORTADORAS.includes(transportadora)) { toast('Selecione a transportadora.', 'warn'); return; }
       if (!operador || !operador.uid || !operador.nome || operador.nome_auto || operador._perfilIncompleto) { toast('É necessário carregar o nome real do operador autenticado.', 'warn'); return; }
       processing = true; confirmBtn.disabled = true; previewBtn.disabled = true;
       fileInput.disabled = true; dateInput.disabled = true; carrierInput.disabled = true;

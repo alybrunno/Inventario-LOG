@@ -39,6 +39,9 @@
       [['motorista', 'Motorista'], ['cidade', 'Cidade'], ['motivo_sistematico', 'Motivo sistemático'], ['motivo_real', 'Motivo real']].forEach(([chave, rotulo]) => {
         if (Object.prototype.hasOwnProperty.call(dados, chave)) campos.push([rotulo, dados[chave]]);
       });
+      if (evento.tipo === 'registro_fisico' && Object.prototype.hasOwnProperty.call(dados, 'transportadora_nova')) {
+        campos.push(['Transportadora anterior', dados.transportadora_anterior], ['Transportadora nova', dados.transportadora_nova]);
+      }
       if (Object.prototype.hasOwnProperty.call(dados, 'tentativa_reversao')) campos.push(['Confirmação de tentativa', booleano(dados.tentativa_reversao)]);
       if (dados.tentativa_numero != null) campos.push(['Tentativas', dados.tentativa_numero]);
       if (dados.precisa_devolucao === true) campos.push(['Aviso', 'Enviar para devolução']);

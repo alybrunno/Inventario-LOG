@@ -116,6 +116,9 @@
       <label>Motivo real (conferência)
         <select id="f-motreal">${U.motivoOptions(pacote.motivo_real)}</select>
       </label>
+      <label>Transportadora
+        <select id="f-transportadora" required><option value="">Selecione</option>${U.TRANSPORTADORAS.map(transportadora => `<option value="${escapeHtml(transportadora)}">${escapeHtml(transportadora)}</option>`).join('')}</select>
+      </label>
       <label>Motorista
         <input type="text" id="f-motorista" value="${escapeHtml(pacote.motorista || '')}" />
       </label>
@@ -132,6 +135,9 @@
       </label>
       <button type="submit" class="btn btn-primary btn-block">Confirmar registro físico</button>
     `;
+    const transportadora = $('#f-transportadora', form);
+    transportadora.value = U.TRANSPORTADORAS.includes(pacote.transportadora) ? pacote.transportadora : '';
+    transportadora.addEventListener('invalid', () => toast('Selecione a transportadora.', 'warn'));
     form.addEventListener('submit', async e => {
       e.preventDefault();
       await confirmar(container, pacote, form);
@@ -144,6 +150,8 @@
     const motsis = $('#f-motsis', form).value;
     const motreal = $('#f-motreal', form).value;
     const motorista = $('#f-motorista', form).value.trim();
+    const transportadora = $('#f-transportadora', form).value;
+    if (!U.TRANSPORTADORAS.includes(transportadora)) { toast('Selecione a transportadora.', 'warn'); return; }
     const cidade = $('#f-cidade', form).value.trim();
     const reversaoVal = $('#f-reversao', form).value;
     const operador = Auth.current();
@@ -153,6 +161,7 @@
       motivo_sistematico: motsis,
       motivo_real: motreal,
       motorista,
+      transportadora,
       cidade,
       tentativa_reversao: reversaoVal === 'sim' ? true : (reversaoVal === 'nao' ? false : null),
       bipado_fisicamente: true,
@@ -197,10 +206,8 @@
     if (!sessao.length) { list.innerHTML = '<p class="empty">Nenhum pacote conferido ainda.</p>'; return; }
     list.innerHTML = '';
     sessao.forEach(s => {
-      const item = el('div', { class: 'list-item' });
-      item.innerHTML = `<span class="mono">${escapeHtml(s.id)}</span>
-        <span class="grow muted small">${escapeHtml(s.motorista || '—')} · ${escapeHtml(s.motivo_real || '—')} · Cidade: ${escapeHtml(s.cidade || '—')}</span>
-        ${statusBadge(s.status)} ${U.pacoteDetalhes(s)}`;
+      const item = el('div', { class: 'list-item list-item-pacote' });
+      item.innerHTML = `<span class="mono grow">${escapeHtml(s.id)}</span>${statusBadge(s.status)}${U.pacoteDetalhes(s)}`;
       list.appendChild(item);
     });
   }

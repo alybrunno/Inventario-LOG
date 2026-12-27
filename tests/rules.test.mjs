@@ -749,6 +749,52 @@ describe('10. Limpeza e exclusão mantêm o índice', () => {
 
 
 
+describe('11. Nome amigável das devoluções (DEV, DEV2, DEV3 + data) com contador diário', () => {
+  const dia = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const [a, m, d] = dia.split('-');
+  const esperado = n => (n > 1 ? 'DEV' + n : 'DEV') + '-' + d + '/' + m + '/' + a;
+
+  test('numeração sequencial, sem duplicar em criações simultâneas; ids técnicos sem "/"', async () => {
+    await env.withSecurityRulesDisabled(async ctx => { await ctx.firestore().doc('contadores_devolucao/' + dia).delete(); });
+    const A = carregarApp('op'); const B = carregarApp('sup');
+    const ids = await semear('L11A', 6);
+    const criar = (app, id, p) => permitido(app.DB.createDevolucao({ id, pacotes: [p], operador_criacao: 'op' }), 'criar ' + id);
+    await criar(A, 'NOME-1', ids[0]);
+    assert.equal((await lerSemRegras('devolucoes/NOME-1')).nome, esperado(1));
+    assert.equal((await lerSemRegras('devolucoes/NOME-1')).nome, 'DEV-' + d + '/' + m + '/' + a);
+    await Promise.all([criar(A, 'NOME-2', ids[1]), criar(B, 'NOME-3', ids[2]), criar(A, 'NOME-4', ids[3])]);
+    const nomes = (await Promise.all(['NOME-1', 'NOME-2', 'NOME-3', 'NOME-4'].map(id => lerSemRegras('devolucoes/' + id)))).map(g => g.nome);
+    assert.equal(new Set(nomes).size, 4, 'nomes únicos: ' + nomes.join(', '));
+    assert.deepEqual([...nomes].sort(), [1, 2, 3, 4].map(esperado).sort());
+    assert.equal((await lerSemRegras('contadores_devolucao/' + dia)).n, 4);
+    assert.equal(A.DB.nomeDe('NOME-1'), esperado(1));
+  });
+
+  test('regras recusam nome fora do contador, repetido ou contador manipulado; Leitor não mexe no contador', async () => {
+    const { db } = carregarApp('op');
+    const ids = await semear('L11B', 4);
+    const base = (id, nome, seq) => ({ id, status: 'aberta', criada_em: new Date(), conferida_em: null, operador_criacao: 'op', operador_conferencia: null, pacotes: [ids[0]], pacotes_conferidos: [], pacotes_faltantes: [], revisao: 1, ultimo_lote: [ids[0]], tipo_alteracao: 'adicionar', nome, nome_dia: dia, nome_seq: seq });
+    const tenta = async (nome, seq, contadorN) => {
+      const rev = (await lerSemRegras('controle_indice/estado')).revisao;
+      const lote = db.batch();
+      lote.set(db.doc('devolucoes/NEG-' + Math.random().toString(36).slice(2)), base('x', nome, seq));
+      lote.set(db.doc('indice/' + ids[0]), { grupos: ['x'], grupo_alterado: 'x' });
+      if (contadorN != null) lote.set(db.doc('contadores_devolucao/' + dia), { n: contadorN });
+      lote.update(db.doc('controle_indice/estado'), { revisao: rev + 1 });
+      return lote.commit();
+    };
+    const atual = (await lerSemRegras('contadores_devolucao/' + dia)).n;
+    await negado(tenta(esperado(atual), atual, atual), 'número repetido');
+    await negado(tenta(esperado(atual + 1), atual + 1, atual + 2), 'contador saltando');
+    await negado(tenta('DEV-INVENTADO', atual + 1, atual + 1), 'nome fora do padrão');
+    await negado(tenta(esperado(atual + 1), atual + 1, null), 'sem avançar o contador');
+    const leitor = env.authenticatedContext('leitor').firestore();
+    await negado(leitor.doc('contadores_devolucao/' + dia).update({ n: atual + 1 }), 'Leitor altera contador');
+    await negado(db.doc('contadores_devolucao/' + dia).update({ n: atual + 5 }), 'Operador salta contador');
+    assert.equal((await lerSemRegras('contadores_devolucao/' + dia)).n, atual);
+  });
+});
+
 test('auditoria é somente leitura e inicialização sintética preserva conflitos no emulador', async () => {
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async contexto => {

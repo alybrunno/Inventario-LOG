@@ -70,7 +70,7 @@
       const statusLbl = { aberta: 'Aberta', conferida: 'Conferida', conferida_com_faltantes: 'Conferida c/ faltantes' }[d.status] || d.status;
       item.innerHTML = `
         <div class="grow">
-          <div class="mono">${escapeHtml(d.id)}</div>
+          <div class="mono">${escapeHtml(DB.nomeDevolucao(d))}</div>
           <div class="muted small">Criada: ${fmtDateTime(d.criada_em)} · ${d.pacotes ? d.pacotes.length : 0} pacotes · <b>${statusLbl}</b></div>
         </div>`;
       const btns = el('div', { class: 'btn-row' });
@@ -237,7 +237,7 @@
           return await tratarFalhaGravacao(erro, container);
         }
         await Scanner.stop();
-        toast(`Devolução ${devId} salva com ${incluidos.length} pacotes.`, 'ok');
+        toast(`Devolução ${DB.nomeDe(devId)} salva com ${incluidos.length} pacotes.`, 'ok');
         await atualizarListaAposGravacao(container);
         return true;
       } finally { finishSaving(); }
@@ -254,15 +254,15 @@
         const salvos = (erro.adicionados || []).length;
         await Scanner.stop();
         await atualizarListaAposGravacao(container);
-        if (!restantes.length) { toast(`A devolução ${erro.devolucaoId} foi concluída por outra pessoa.`, 'warn', 9000); return true; }
-        const criar = await confirmDialog(`A devolução ${erro.devolucaoId} foi concluída por outra pessoa enquanto os pacotes eram gravados. ${salvos} pacote(s) entraram nela; ${restantes.length} não entraram. Deseja criar uma NOVA devolução com os ${restantes.length} pacote(s) restantes? A devolução concluída não será reaberta.`, { title: 'Devolução já concluída' });
+        if (!restantes.length) { toast(`A devolução ${DB.nomeDe(erro.devolucaoId)} foi concluída por outra pessoa.`, 'warn', 9000); return true; }
+        const criar = await confirmDialog(`A devolução ${DB.nomeDe(erro.devolucaoId)} foi concluída por outra pessoa enquanto os pacotes eram gravados. ${salvos} pacote(s) entraram nela; ${restantes.length} não entraram. Deseja criar uma NOVA devolução com os ${restantes.length} pacote(s) restantes? A devolução concluída não será reaberta.`, { title: 'Devolução já concluída' });
         if (!criar) { toast(`${restantes.length} pacote(s) não foram incluídos em nenhuma devolução.`, 'warn', 9000); return true; }
         try {
           const operador = Auth.current();
           const novoId = await DB.createDevolucao({ operador_criacao: operador ? operador.uid : null, pacotes: restantes });
-          toast(`Nova devolução ${novoId} criada com ${restantes.length} pacote(s).`, 'ok', 7000);
+          toast(`Nova devolução ${DB.nomeDe(novoId)} criada com ${restantes.length} pacote(s).`, 'ok', 7000);
         } catch (e2) {
-          toast('Não foi possível criar a nova devolução: ' + (e2.message || e2) + (e2.devolucaoId ? ' A devolução ' + e2.devolucaoId + ' ficou parcial; abra-a e salve novamente.' : ''), 'error', 12000);
+          toast('Não foi possível criar a nova devolução: ' + (e2.message || e2) + (e2.devolucaoId ? ' A devolução ' + DB.nomeDe(e2.devolucaoId) + ' ficou parcial; abra-a e salve novamente.' : ''), 'error', 12000);
         }
         await atualizarListaAposGravacao(container);
         return true;
@@ -296,7 +296,7 @@
       <div id="conf-pendentes"></div>
     `;
     U.modal({
-      title: 'Conferir Devolução — ' + devId,
+      title: 'Conferir Devolução — ' + DB.nomeDe(devId),
       canClose: () => !Scanner.isSaving(),
       body,
       actions: [
@@ -358,7 +358,7 @@
           const operador = Auth.current();
           try {
             const novoId = await DB.createDevolucao({ operador_criacao: operador ? operador.uid : null, pacotes: [id] });
-            toast(`Nova devolução ${novoId} criada para ${id}.`, 'ok');
+            toast(`Nova devolução ${DB.nomeDe(novoId)} criada para ${id}.`, 'ok');
           } catch (e) { toast('Não foi possível criar a devolução: ' + (e.message || e), 'error'); }
           finally { finishSaving(); }
         }
@@ -446,12 +446,13 @@
     const operador = Auth.current();
     const node = Receipts.comprovanteDevolucao({
       devolucaoId: devId,
+      devolucaoNome: DB.nomeDevolucao(dev),
       dataHora: dev.conferida_em || new Date(),
       operador: operador ? operador.nome : '—',
       pacotes
     });
     await DB.addComprovante({ tipo: 'devolucao', pacotes: ids, operador: operador ? operador.uid : null, devolucao_id: devId });
-    U.modal({ title: 'Comprovante de Devolução', body: node, actions: [{ label: 'Fechar', class: 'btn-ghost' }] });
+    U.modal({ title: 'Comprovante de Devolução', wide: true, body: node, actions: [{ label: 'Fechar', class: 'btn-ghost' }] });
   }
 
   Router.register('devolucoes', { render });

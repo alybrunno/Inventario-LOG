@@ -213,6 +213,8 @@ async function criarConta(email, senha) {
         }
         return g;
       };
+      const itemDev = async (page, id) => page.locator('#dev-list .list-item', { hasText: (await adminLer('devolucoes/' + id)).nome || id });
+      const PADRAO_NOME = /^DEV\d*-\d{2}\/\d{2}\/\d{4}$/;
       const achar = async (filtro) => (await adminListar('devolucoes')).find(filtro);
 
       // --- Supervisor: lista de 124 pela tela, inclusao, remocao e conclusao ---
@@ -229,12 +231,13 @@ async function criarConta(email, senha) {
         await page.waitForSelector('#dev-list .list-item:has-text("124 pacotes")', { timeout: 60000 });
         let g = await achar(x => x.pacotes && x.pacotes.length === 124);
         assert(g, 'lista de 124 criada'); devGrande = g.id;
+        assert.match(g.nome, PADRAO_NOME, 'nome amigavel ' + g.nome); assert(!g.id.includes('/'), 'id tecnico sem barra');
         assert.equal(g.revisao, 7, 'revisao 7 = 7 lotes de ate 20');
         await indiceCoerente(devGrande);
         ok('supervisor (tela): lista de 124 criada em 7 lotes com indice/reserva coerentes');
 
-        const item = () => page.locator('#dev-list .list-item', { hasText: devGrande });
-        await item().locator('button:has-text("Adicionar pacotes")').click();
+        const item = async () => itemDev(page, devGrande);
+        await (await item()).locator('button:has-text("Adicionar pacotes")').click();
         await page.waitForSelector('#dev-incluidos .list-item');
         await bipar(page, extras, '#dev-count', 124);
         for (let i = 0; i < 2; i++) await page.locator('#dev-incluidos .list-item button:has-text("✕")').first().click();
@@ -267,7 +270,7 @@ async function criarConta(email, senha) {
         devOp = g.id; assert.equal(g.revisao, 2);
         await indiceCoerente(devOp);
         // remove 1 pela tela
-        await page.locator('#dev-list .list-item', { hasText: devOp }).locator('button:has-text("Adicionar pacotes")').click();
+        await (await itemDev(page, devOp)).locator('button:has-text("Adicionar pacotes")').click();
         await page.waitForSelector('#dev-incluidos .list-item');
         await page.locator('#dev-incluidos .list-item button:has-text("✕")').last().click();
         await botao(page, 'Salvar Devolução').click();
@@ -296,7 +299,7 @@ async function criarConta(email, senha) {
         // conferir e concluir pela tela (24 pacotes, 2 faltantes)
         const lista = (await adminLer('devolucoes/' + devOp)).pacotes;
         await ir(page, 'devolucoes', '#dev-list .list-item');
-        await page.locator('#dev-list .list-item', { hasText: devOp }).locator('button:has-text("Conferir")').click();
+        await (await itemDev(page, devOp)).locator('button:has-text("Conferir")').click();
         await page.waitForSelector('#conf-ok');
         await bipar(page, lista.slice(0, 22), '#conf-ok');
         await botao(page, 'Concluir Conferência').click();
@@ -317,8 +320,8 @@ async function criarConta(email, senha) {
           await sup.page.evaluate(async () => { const d = await DB.getDevolucao('DEV-CONCORRENTE'); await DB.conferirDevolucao('DEV-CONCORRENTE', d.pacotes, { uid: Auth.current().uid, nome: 'Sup' }); });
         });
         await ir(page, 'dashboard', 'body');
-        await ir(page, 'devolucoes', '#dev-list .list-item:has-text("DEV-CONCORRENTE")');
-        await page.locator('#dev-list .list-item', { hasText: 'DEV-CONCORRENTE' }).locator('button:has-text("Adicionar pacotes")').click();
+        await ir(page, 'devolucoes', '#dev-list .list-item');
+        await (await itemDev(page, 'DEV-CONCORRENTE')).locator('button:has-text("Adicionar pacotes")').click();
         await page.waitForSelector('#dev-incluidos .list-item');
         await bipar(page, adicionais, '#dev-count', 20);
         await page.evaluate(() => {
@@ -334,6 +337,7 @@ async function criarConta(email, senha) {
         assert.equal(fechada.pacotes.length, 40, '20 originais + 20 do primeiro lote');
         const nova = await achar(x => x.id !== 'DEV-CONCORRENTE' && x.pacotes && x.pacotes.length === 25 && x.pacotes.every(p => adicionais.includes(p)));
         assert(nova && nova.status === 'aberta', 'nova devolucao aberta com os 25 restantes');
+        assert.match(nova.nome, PADRAO_NOME, 'nova devolucao segue o padrao: ' + nova.nome);
         await indiceCoerente(nova.id);
         for (const p of nova.pacotes) assert(!fechada.pacotes.includes(p));
         ok('operador (tela): conclusao concorrente - restantes (25) vao para NOVA devolucao apos confirmacao; a concluida nao e reaberta');
@@ -359,7 +363,7 @@ async function criarConta(email, senha) {
         await aguardarLogin(page, erros);
         await ir(page, 'devolucoes', '#dev-list .list-item');
         assert.equal(await page.locator('#nova-dev').isVisible(), false, 'Leitor nao ve Nova Devolucao');
-        const itemLeitor = page.locator('#dev-list .list-item', { hasText: 'DEV-LEITOR' });
+        const itemLeitor = (await itemDev(page, 'DEV-LEITOR'));
         assert.equal(await itemLeitor.locator('button:has-text("Adicionar pacotes")').count(), 0, 'Leitor nao ve Adicionar pacotes');
         await itemLeitor.locator('button:has-text("Conferir")').click();
         await page.waitForSelector('#conf-ok');
@@ -368,6 +372,25 @@ async function criarConta(email, senha) {
         await aguardarTexto(page, 'Gerar comprovante de devolução', 60000);
         await confirmar(page, 'Confirmar');
         await page.waitForSelector('text=Exportar PDF', { timeout: 20000 });
+        {
+          const nomeLeitor = (await adminLer('devolucoes/DEV-LEITOR')).nome;
+          const medir = () => page.evaluate(() => { const a = document.querySelector('#print-area'), w = document.querySelector('.receipt-preview'), m = document.querySelector('#modal-root .modal'); const img = a.querySelector('img.a4-logo'); return { txt: a.innerText, aw: a.scrollWidth, ac: a.clientWidth, ww: w.scrollWidth, wc: w.clientWidth, mw: m.scrollWidth, mc: m.clientWidth, colunas: [...a.querySelectorAll('th')].map(x => x.innerText), logo: img && img.complete && img.naturalWidth > 0, vw: innerWidth }; });
+          const pasta = process.env.CAPTURAS_DIR; if (pasta) fs.mkdirSync(pasta, { recursive: true });
+          for (const [rotulo, largura, altura] of [['desktop', 1280, 800], ['mobile-390', 390, 844]]) {
+            await page.setViewportSize({ width: largura, height: altura });
+            await page.waitForTimeout(400);
+            const m = await medir();
+            assert(m.logo, 'logo carregada (' + rotulo + ')');
+            assert(m.txt.includes('LOG Inventário') && m.txt.includes('Comprovante de Devolução'), 'cabecalho novo (' + rotulo + ')');
+            assert(!/Centro Logístico\s*—|Inventário LOG\s*—/.test(m.txt), 'sem modelo antigo (' + rotulo + ')');
+            assert(m.txt.includes(nomeLeitor), 'nome amigavel no comprovante (' + rotulo + ')');
+            assert.deepEqual(m.colunas, ['ID Pacote', 'Data Rota', 'Motivo Sist.', 'Motivo Real', 'Transp.'], 'colunas (' + rotulo + ')');
+            assert(m.aw <= m.ac + 1 && m.ww <= m.wc + 1 && m.mw <= m.mc + 1, 'sem rolagem horizontal (' + rotulo + '): ' + JSON.stringify(m));
+            if (pasta) await page.screenshot({ path: path.join(pasta, 'comprovante-' + rotulo + '-' + engine + '.png') });
+          }
+          await page.setViewportSize({ width: 1280, height: 800 });
+          ok('comprovante (tela): mesmo modelo do PDF, 5 colunas, sem rolagem horizontal em 1280px e 390px');
+        }
         const [download] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.click('text=Exportar PDF')]);
         const arquivoPdf = path.join(require('os').tmpdir(), 'e2e-' + engine + '-' + download.suggestedFilename());
         await download.saveAs(arquivoPdf);
@@ -425,7 +448,7 @@ async function criarConta(email, senha) {
         await aguardarLogin(page, erros);
         await ir(page, 'devolucoes', '#dev-list .list-item');
         const lista = (await adminLer('devolucoes/' + devGrande)).pacotes;
-        await page.locator('#dev-list .list-item', { hasText: devGrande }).locator('button:has-text("Conferir")').click();
+        await (await itemDev(page, devGrande)).locator('button:has-text("Conferir")').click();
         await page.waitForSelector('#conf-ok');
         await bipar(page, lista.slice(0, 120), '#conf-ok');
         await botao(page, 'Concluir Conferência').click();
@@ -435,7 +458,7 @@ async function criarConta(email, senha) {
         assert.equal(g.status, 'conferida_com_faltantes'); assert.equal(g.pacotes_faltantes.length, 6);
         ok('supervisor (tela): conferiu e concluiu a lista de 126 (120 devolvidos, 6 faltantes)');
         // lista concluida nao aceita inclusao: nenhuma tela oferece 'Adicionar pacotes'
-        assert.equal(await page.locator('#dev-list .list-item', { hasText: devGrande }).locator('button:has-text("Adicionar pacotes")').count(), 0);
+        assert.equal(await (await itemDev(page, devGrande)).locator('button:has-text("Adicionar pacotes")').count(), 0);
 
         await ir(page, 'gerenciamento', '#ger-wipe-btn');
         await page.click('#ger-wipe-btn');

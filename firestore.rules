@@ -68,10 +68,18 @@ service cloud.firestore {
       return getAfter(/databases/$(database)/documents/controle_indice/estado).data.revisao
         == get(/databases/$(database)/documents/controle_indice/estado).data.revisao + 1;
     }
+    // Nome amigável DEV[n]-dd/mm/aaaa: o número vem do contador do dia, gravado no mesmo lote.
+    function nomeValido(n) {
+      let c = /databases/$(database)/documents/contadores_devolucao/$(n.nome_dia);
+      return n.nome_dia is string && n.nome_dia.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') && n.nome_seq is int && n.nome_seq >= 1
+        && getAfter(c).data.n == n.nome_seq
+        && (n.nome_seq == 1 ? !exists(c) : get(c).data.n + 1 == n.nome_seq)
+        && n.nome == (n.nome_seq == 1 ? 'DEV' : 'DEV' + string(n.nome_seq)) + '-' + n.nome_dia.split('-')[2] + '/' + n.nome_dia.split('-')[1] + '/' + n.nome_dia.split('-')[0];
+    }
     function criaDevolucao(id) {
       let n = request.resource.data;
-      return n.keys().hasOnly(['id', 'status', 'criada_em', 'conferida_em', 'operador_criacao', 'operador_conferencia', 'pacotes', 'pacotes_conferidos', 'pacotes_faltantes', 'revisao', 'ultimo_lote', 'tipo_alteracao'])
-        && n.status == 'aberta' && n.revisao == 1 && n.tipo_alteracao == 'adicionar'
+      return n.keys().hasOnly(['id', 'status', 'criada_em', 'conferida_em', 'operador_criacao', 'operador_conferencia', 'pacotes', 'pacotes_conferidos', 'pacotes_faltantes', 'revisao', 'ultimo_lote', 'tipo_alteracao', 'nome', 'nome_dia', 'nome_seq'])
+        && nomeValido(n) && n.status == 'aberta' && n.revisao == 1 && n.tipo_alteracao == 'adicionar'
         && n.pacotes == n.ultimo_lote && n.pacotes.toSet().size() == n.pacotes.size() && n.pacotes_conferidos == [] && n.pacotes_faltantes == []
         && loteValido(id, n.ultimo_lote, 'adicionar') && controleAvancou();
     }
@@ -326,6 +334,14 @@ service cloud.firestore {
           || (getAfter(/databases/$(database)/documents/devolucoes/$(request.resource.data.grupo_alterado)).data.tipo_alteracao == 'remover'
               && resource.data.grupos.hasAny([request.resource.data.grupo_alterado])
               && request.resource.data.grupos.toSet() == resource.data.grupos.toSet().difference([request.resource.data.grupo_alterado].toSet())));
+      allow delete: if sup();
+    }
+
+    // contadores_devolucao/{aaaa-mm-dd}: sequência diária do nome amigável; só avança de 1 em 1.
+    match /contadores_devolucao/{dia} {
+      allow read: if ativo();
+      allow create: if ativo() && dia.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') && request.resource.data.keys().hasOnly(['n']) && request.resource.data.n == 1;
+      allow update: if ativo() && request.resource.data.keys().hasOnly(['n']) && request.resource.data.n == resource.data.n + 1;
       allow delete: if sup();
     }
 

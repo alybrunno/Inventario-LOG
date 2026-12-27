@@ -115,10 +115,13 @@
       devolucao: 'Devolução', ambulancia: 'Ambulância', atualizacao_lote: 'Lote', exclusao: 'Exclusão'
     };
 
+    let nomesDev = new Map();
+    try { nomesDev = await DB.nomesDevolucoes(rows.map(r => r.detalhes && r.detalhes.devolucao_id).filter(Boolean)); } catch (e) { /* mantém os ids */ }
     body.innerHTML = '';
     rows.forEach(r => {
       const tr = el('tr');
-      const det = r.detalhes ? JSON.stringify(r.detalhes) : '';
+      const dd = r.detalhes && r.detalhes.devolucao_id && nomesDev.get(r.detalhes.devolucao_id);
+      const det = r.detalhes ? JSON.stringify(dd && dd !== r.detalhes.devolucao_id ? { ...r.detalhes, devolucao_nome: dd } : r.detalhes) : '';
       const atual = r.id_pacote ? (!atuais ? 'Consulta atual indisponível' : atuais.has(r.id_pacote) ? 'Estado atual (não é o evento): ' + U.pacoteDetalhes(atuais.get(r.id_pacote)) : 'Pacote atual não encontrado') : '';
       tr.innerHTML = `
         <td>${fmtDateTime(r.data_hora)}</td>

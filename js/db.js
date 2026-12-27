@@ -14,7 +14,8 @@
     comprovantes: () => db.collection('comprovantes'),
     indice: () => db.collection('indice'),
     conferencias: () => db.collection('conferencias'),
-    controle: () => db.collection('controle_indice').doc('estado')
+    controle: () => db.collection('controle_indice').doc('estado'),
+    contadores: () => db.collection('contadores_devolucao')
   };
   const now = () => firebase.firestore.FieldValue.serverTimestamp();
   // Limite de itens por gravação de composição: as regras do Firestore limitam os acessos a documentos por gravação.
@@ -447,10 +448,28 @@
   // transação que atualiza juntos: o grupo (pacotes, revisao, ultimo_lote, tipo_alteracao), o índice de cada
   // pacote do lote, os pacotes, o histórico e o contador controle_indice/estado. As regras do Firestore
   // recusam qualquer gravação de composição que não traga esse conjunto coerente.
+  const nomesCache = new Map();
+  function diaSaoPaulo() { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }
+  function rotuloDevolucao(seq, dia) { const [a, m, d] = dia.split('-'); return (seq > 1 ? 'DEV' + seq : 'DEV') + '-' + d + '/' + m + '/' + a; }
+  function nomeDevolucao(grupo) { return grupo && grupo.nome ? grupo.nome : (grupo && grupo.id) || ''; }
+  function nomeDe(id) { return nomesCache.get(id) || id; }
+  async function nomesDevolucoes(ids) {
+    const faltam = [...new Set(ids)].filter(id => id && !nomesCache.has(id));
+    if (faltam.length) (await lerPorIds(col.devolucoes, faltam)).forEach(g => { if (g.nome) nomesCache.set(g.id, g.nome); });
+    return new Map(ids.filter(Boolean).map(id => [id, nomeDe(id)]));
+  }
+
   async function createDevolucao(data) {
     const id = data.id || uid('DEV-');
-    try { await adicionarPacotesDevolucao(id, data.pacotes || [], data.operador_criacao, true); }
-    catch (erro) { if (erro && erro.codigo && !erro.devolucaoId) erro.devolucaoId = id; throw erro; }
+    // Criações simultâneas disputam o contador do dia: o commit perdedor é negado pelas Rules; tenta de novo com o contador atualizado.
+    for (let tentativa = 1; ; tentativa++) {
+      try { await adicionarPacotesDevolucao(id, data.pacotes || [], data.operador_criacao, true); break; }
+      catch (erro) {
+        if (erro && erro.code === 'permission-denied' && !erro.codigo && tentativa < 5) { await new Promise(r => setTimeout(r, 60 * tentativa + Math.random() * 120)); continue; }
+        if (erro && erro.codigo && !erro.devolucaoId) erro.devolucaoId = id;
+        throw erro;
+      }
+    }
     return id;
   }
 
@@ -477,6 +496,9 @@
         const novos = await db.runTransaction(async transaction => {
           const criando = criar && numero === 0;
           const controleSnap = await transaction.get(col.controle());
+          const dia = criando ? diaSaoPaulo() : null;
+          const contadorRef = criando ? col.contadores().doc(dia) : null;
+          const contadorSnap = criando ? await transaction.get(contadorRef) : null;
           if (!controleSnap.exists) throw new Error('Índice de devoluções não inicializado; avise o administrador.');
           const grupoSnap = await transaction.get(ref);
           if (criando && grupoSnap.exists) throw new Error('Devolução já existe.');
@@ -505,6 +527,14 @@
           if (new TextEncoder().encode(JSON.stringify(todos)).length > 700000) throw new Error('Devolução excede o tamanho seguro do documento.');
           const revisao = grupo ? (grupo.revisao || 0) + 1 : 1;
           const composicao = { pacotes: todos, revisao, ultimo_lote: pendentes, tipo_alteracao: 'adicionar' };
+          let nomeNovo = null;
+          if (!grupo) {
+            const seq = (contadorSnap.exists ? contadorSnap.data().n : 0) + 1;
+            nomeNovo = rotuloDevolucao(seq, dia);
+            transaction.set(contadorRef, { n: seq });
+            Object.assign(composicao, { nome: nomeNovo, nome_dia: dia, nome_seq: seq });
+          }
+          if (nomeNovo) nomesCache.set(id, nomeNovo);
           if (grupo) transaction.set(ref, composicao, { merge: true });
           else transaction.set(ref, { id, status: 'aberta', criada_em: now(), conferida_em: null, operador_criacao: operador || null, operador_conferencia: null, pacotes_conferidos: [], pacotes_faltantes: [], ...composicao });
           pendentes.forEach((item, indice) => {
@@ -635,6 +665,7 @@
 
   async function getDevolucao(id) {
     const snap = await col.devolucoes().doc(id).get();
+    if (snap.exists && snap.data().nome) nomesCache.set(snap.id, snap.data().nome);
     return snap.exists ? { id: snap.id, ...snap.data() } : null;
   }
 
@@ -643,6 +674,7 @@
     if (status) snap = await col.devolucoes().where('status', '==', status).get();
     else snap = await col.devolucoes().get();
     const rows = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(d => d.tipo !== 'ambulancia');
+    rows.forEach(d => { if (d.nome) nomesCache.set(d.id, d.nome); });
     rows.sort((a, b) => {
       const ta = a.criada_em && a.criada_em.toDate ? a.criada_em.toDate().getTime() : 0;
       const tb = b.criada_em && b.criada_em.toDate ? b.criada_em.toDate().getTime() : 0;
@@ -870,7 +902,7 @@
     STATUS, col,
     getPacote, getPacotes, listPacotes, upsertPacote, importarPacote, deletePacote, deletePacotesByIds, clearCollection, setStatus, registrarFisico, registrarTentativa,
     addHistorico, operadoresRegistroFisico, historicoPacote, listHistorico, deleteHistorico, deleteHistoricoByIds,
-    createDevolucao, adicionarPacotesDevolucao, removerPacoteDevolucao, removerPacotesDevolucao, conferirDevolucao, gruposAbertosPorPacote, TAM_LOTE, getDevolucao, listDevolucoes, updateDevolucao, deleteDevolucao,
+    createDevolucao, nomeDevolucao, nomeDe, nomesDevolucoes, adicionarPacotesDevolucao, removerPacoteDevolucao, removerPacotesDevolucao, conferirDevolucao, gruposAbertosPorPacote, TAM_LOTE, getDevolucao, listDevolucoes, updateDevolucao, deleteDevolucao,
     listAmbulancias, criarAmbulancia, congelarAmbulancia, finalizarAmbulancia,
     getUsuario, listUsuarios, updateUsuario, ensureUsuario, addComprovante, listComprovantes, novoIdComprovante
   };

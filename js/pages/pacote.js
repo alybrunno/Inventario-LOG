@@ -56,6 +56,7 @@
         if (Object.prototype.hasOwnProperty.call(dados, chave)) campos.push([rotulo, chave === 'data_saida' ? U.fmtDate(dados[chave]) : dados[chave]]);
       });
     }
+    if (evento.tipo === 'devolucao' && (detalhes.devolucao_nome || detalhes.devolucao_id)) campos.push(['Devolução', detalhes.devolucao_nome || detalhes.devolucao_id]);
     if (evento.tipo === 'atualizacao_lote' && detalhes.status_aplicado != null) campos.push(['Status aplicado', U.normalizarStatus(detalhes.status_aplicado)]);
     return campos.length ? `<dl class="pacote-evento-campos">${campos.map(([rotulo, valor]) => campo(rotulo, valor)).join('')}</dl>` : '';
   }
@@ -111,7 +112,11 @@
       historico.innerHTML = `<h3>Movimentações registradas</h3><p>Erro ao consultar histórico: ${escapeHtml((eventosResultado.reason && eventosResultado.reason.message) || eventosResultado.reason || 'Erro desconhecido')}</p>`;
       return;
     }
-    const eventos = eventosResultado.value.slice();
+    let eventos = eventosResultado.value.slice();
+    try {
+      const nomes = await DB.nomesDevolucoes(eventos.map(ev => ev.detalhes && ev.detalhes.devolucao_id).filter(Boolean));
+      eventos = eventos.map(ev => ev.detalhes && ev.detalhes.devolucao_id && nomes.get(ev.detalhes.devolucao_id) !== ev.detalhes.devolucao_id ? { ...ev, detalhes: { ...ev.detalhes, devolucao_nome: nomes.get(ev.detalhes.devolucao_id) } } : ev);
+    } catch (e) { /* mantém os ids */ }
     const referencia = referenciaCadastro(pacote, eventos);
     if (referencia) eventos.push(referencia);
     eventos.sort((primeiro, segundo) => (instante(segundo.data_hora)?.getTime() || 0) - (instante(primeiro.data_hora)?.getTime() || 0));

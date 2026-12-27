@@ -233,28 +233,30 @@
         <td>${escapeHtml(p.transportadora || '—')}</td>
       </tr>`).join('');
 
+    const logoUrl = new URL('assets/logo-devolucao.png', location.href).href;
     const html = `
       <div class="a4" id="print-area">
         <div class="a4-head">
-          <div class="a4-logo">LOG</div>
+          <img class="a4-logo" src="${logoUrl}" alt="LOG" />
           <div>
-            <div class="a4-title">Comprovante de Devolução</div>
-            <div class="a4-sub">Inventário LOG — Centro Logístico</div>
+            <div class="a4-title">LOG Inventário</div>
+            <div class="a4-sub">Comprovante de Devolução</div>
           </div>
         </div>
         <div class="a4-meta">
-          <div><b>Devolução:</b> ${escapeHtml(data.devolucaoId)}</div>
+          <div><b>Devolução:</b> ${escapeHtml(data.devolucaoNome || data.devolucaoId)}</div>
           <div><b>Data/Hora:</b> ${fmtDateTime(data.dataHora || new Date())}</div>
           <div><b>Operador:</b> ${escapeHtml(data.operador || '—')}</div>
           <div><b>Total de pacotes:</b> ${data.pacotes.length}</div>
         </div>
         <table class="a4-table">
-          <thead><tr><th>ID do Pacote</th><th>Data Rota</th><th>Motivo Sistemático</th><th>Motivo Real</th><th>Transportadora</th></tr></thead>
+          <colgroup><col style="width:27%"><col style="width:14%"><col style="width:19%"><col style="width:20%"><col style="width:20%"></colgroup>
+          <thead><tr><th>ID Pacote</th><th>Data Rota</th><th>Motivo Sist.</th><th>Motivo Real</th><th>Transp.</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>
         <div class="a4-sign">
-          <div>_______________________________<br/>Responsável LOG</div>
-          <div>_______________________________<br/>Recebedor Centro Logístico</div>
+          <div><span class="a4-line"></span>Responsável LOG</div>
+          <div><span class="a4-line"></span>Recebedor Centro Logístico</div>
         </div>
       </div>`;
 
@@ -277,23 +279,36 @@
 
   function a4Style() {
     return `<style>
-      .a4 { background:#fff; color:#000; max-width:760px; margin:0 auto; padding:28px 32px; border:1px solid #ddd; font-family: Arial, sans-serif; }
-      .a4-head { display:flex; align-items:center; gap:14px; border-bottom:2px solid #1d3557; padding-bottom:12px; margin-bottom:14px; }
-      .a4-logo { width:52px; height:52px; border-radius:10px; background:#1d3557; color:#fff; font-weight:800; display:flex; align-items:center; justify-content:center; }
-      .a4-title { font-size:20px; font-weight:800; }
-      .a4-sub { color:#555; font-size:13px; }
+      .a4 { box-sizing:border-box; background:#fff; color:#000; width:100%; max-width:760px; margin:0 auto; padding:clamp(12px,3vw,28px) clamp(12px,4vw,32px); border:1px solid #ddd; font-family: Arial, Helvetica, sans-serif; overflow-wrap:anywhere; }
+      .a4 * { box-sizing:border-box; }
+      .a4-head { display:flex; align-items:center; justify-content:center; gap:12px; border-bottom:2px solid #1d3557; padding-bottom:12px; margin-bottom:14px; }
+      .a4-logo { height:48px; width:auto; max-width:40%; object-fit:contain; }
+      .a4-title { font-size:20px; font-weight:800; color:#000; line-height:1.15; }
+      .a4-sub { color:#5a5a5a; font-size:13px; margin-top:2px; }
       .a4-meta { display:grid; grid-template-columns:1fr 1fr; gap:4px 20px; font-size:13px; margin-bottom:14px; }
-      .a4-table { width:100%; border-collapse:collapse; font-size:12px; }
-      .a4-table th, .a4-table td { border:1px solid #bbb; padding:6px 8px; text-align:left; }
-      .a4-table th { background:#eef2f8; }
-      .a4-sign { display:flex; justify-content:space-between; margin-top:50px; font-size:12px; text-align:center; gap:30px; }
+      .a4-table { width:100%; table-layout:fixed; border-collapse:collapse; font-size:12px; }
+      .a4-table th, .a4-table td { border-bottom:1px solid #c8c8c8; padding:5px 4px; text-align:left; vertical-align:top; overflow-wrap:anywhere; word-break:break-word; }
+      .a4-table th { background:#eef2f8; color:#000; text-transform:none; letter-spacing:0; font-weight:700; font-size:12px; white-space:normal; }
+      .a4-table td { color:#000; background:#fff; }
+      .a4-sign { display:flex; justify-content:space-between; margin-top:44px; font-size:12px; text-align:center; gap:24px; }
+      .a4-sign > div { flex:1; }
+      .a4-line { display:block; border-top:1px solid #000; margin:0 auto 4px; width:90%; }
+      @media (max-width:520px) {
+        .a4-logo { height:38px; }
+        .a4-title { font-size:16px; }
+        .a4-sub { font-size:11px; }
+        .a4-meta { grid-template-columns:1fr; font-size:12px; }
+        .a4-table { font-size:10px; }
+        .a4-table th, .a4-table td { padding:4px 2px; }
+        .a4-sign { margin-top:32px; font-size:10px; gap:12px; }
+      }
     </style>`;
   }
 
   function printA4(node) {
     const w = window.open('', '_blank', 'width=800,height=900');
     if (!w) { toast('Bloqueado pelo navegador. Permita pop-ups para imprimir.', 'warn'); return; }
-    w.document.write(`<html><head><title>Comprovante de Devolução</title>${a4Style()}
+    w.document.write(`<html><head><base href="${location.href}"><title>Comprovante de Devolução</title>${a4Style()}
       <style>@media print{@page{size:A4; margin:12mm;}} body{margin:0;}</style></head>
       <body>${node.outerHTML}</body></html>`);
     w.document.close(); w.focus();
@@ -335,7 +350,7 @@
 
     doc.setFontSize(10);
     const meta = [
-      `Devolução: ${data.devolucaoId}`,
+      `Devolução: ${data.devolucaoNome || data.devolucaoId}`,
       `Data/Hora: ${fmtDateTime(data.dataHora || new Date())}`,
       `Operador: ${data.operador || '—'}`,
       `Total de pacotes: ${data.pacotes.length}`

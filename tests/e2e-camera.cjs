@@ -81,8 +81,9 @@ const CAMERA_FALSA = () => {
       await page.waitForSelector('#scanner-mount button:has-text("Ligar câmera")');
       await camera(ids.registro);
       await page.waitForFunction(id => (document.querySelector('#form-area') || {}).innerText && document.querySelector('#form-area').innerText.includes(id), ids.registro, { timeout: 8000 });
-      const diagTxt = await page.evaluate(() => document.querySelector('.scan-diag').textContent);
-      assert(/decodificado.*getPacote:inicio.*getPacote:ok.*formulario/.test(diagTxt), 'diagnostico: ' + diagTxt);
+      assert(await page.evaluate(() => !document.querySelector('.scan-diag')), 'painel visivel');
+      const logTxt = await page.evaluate(() => JSON.stringify(window.__scanLog.slice(-1)[0].etapas.map(e => e.s)));
+      assert(/decodificado.*getPacote:inicio.*getPacote:ok.*formulario/.test(logTxt), 'log: ' + logTxt);
       for (const id of [ids.registro, ids.dev, ids.registro]) {
         const antes = await page.evaluate(() => window.__scanLog.filter(r => r.etapas.some(e => e.s === 'formulario')).length);
         await page.waitForSelector('#scanner-mount button:has-text("Ligar câmera")', { timeout: 8000 });

@@ -115,7 +115,7 @@
         beep(false);
         const parou = ultimaEtapa();
         trace('TIMEOUT', 'parou apos ' + parou);
-        toast('A leitura de ' + (code || 'pacote') + ' demorou demais e foi cancelada (parou em: ' + parou + '). Verifique a conexão e bipe novamente.', 'error', 8000);
+        toast('A leitura de ' + (code || 'pacote') + ' demorou demais e foi cancelada. Verifique a conexão e bipe novamente.', 'error', 8000);
         cancelOperation(operation);
         mountState.syncSaving();
       }, PROCESS_TIMEOUT_MS); };
@@ -173,10 +173,6 @@
     processing.appendChild(cancelProcessing);
     container.appendChild(manualWrap);
     container.appendChild(toggleBtn);
-    const painel = el('pre', { class: 'scan-diag', style: 'font-size:10px;line-height:1.3;opacity:.65;white-space:pre-wrap;word-break:break-all;margin:.5rem 0 0;font-family:monospace' });
-    container.appendChild(painel);
-    diag.painel = painel;
-    pintar();
     document.body.appendChild(processing);
     mountState.syncSaving = () => {
       input.disabled = !!saving;
@@ -269,8 +265,8 @@
           // Resolucao maior + foco continuo: sem isso o padrao (640x480, foco fixo) falha com etiquetas pequenas.
           { facingMode: 'environment' },
           {
-            fps: 15,
-            qrbox: (width, height) => ({ width: Math.floor(width * 0.88), height: Math.floor(Math.min(width * 0.4, height * 0.8)) }),
+            fps: 20,
+            qrbox: (width, height) => ({ width: Math.floor(width * 0.88), height: Math.floor(Math.min(width * 0.5, height * 0.8)) }),
             aspectRatio: 1.4,
             videoConstraints: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 }, advanced: [{ focusMode: 'continuous' }] }
           },

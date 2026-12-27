@@ -823,7 +823,7 @@ MIT License, Copyright (c) Harsha2lucky
   .usuarios-table thead { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
   .usuarios-table tbody { display: grid; gap: .75rem; }
   .usuarios-table tbody tr, .usuarios-table tbody tr:hover {
-    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem .75rem;
+    display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .45rem .5rem;
     min-width: 0; padding: .85rem; border: 1px solid rgba(255,255,255,.78); border-radius: 12px;
     background: linear-gradient(120deg, rgba(255,255,255,.78), rgba(216,239,255,.4));
     box-shadow: 0 12px 30px rgba(15,70,135,.16), inset 0 1px 0 rgba(255,255,255,.9);
@@ -836,7 +836,7 @@ MIT License, Copyright (c) Harsha2lucky
   .usuarios-table td:nth-child(1), .usuarios-table td:nth-child(2), .usuarios-table td.row-actions, .usuarios-table td[colspan] { grid-column: 1 / -1; }
   .usuarios-table td:first-child:not([colspan]) { font-weight: 700; font-size: .95rem; }
   .usuarios-table td.row-actions { display: flex; flex-wrap: wrap; gap: .5rem; padding-top: .2rem; }
-  .usuarios-table .row-actions .btn { white-space: nowrap; }
+  .usuarios-table .row-actions .btn { font-family: inherit; white-space: nowrap; }
 }
 
 /* ---------- Print: thermal receipt ---------- */

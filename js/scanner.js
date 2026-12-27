@@ -22,6 +22,50 @@
   let readerSequence = 0;
   let saving = null;
 
+  // Diagnostico discreto: tempo de cada etapa da leitura, guardado em memoria (ultimos 20) e mostrado na tela.
+  const diag = { log: [], atual: null, painel: null };
+  window.__scanLog = diag.log;
+  function transporte() {
+    let cfg = 'config n/d';
+    try {
+      const s = (firebase.firestore()._delegate || firebase.firestore())._settings || {};
+      cfg = 'forceLP=' + !!s.experimentalForceLongPolling + ' autoLP=' + !!s.experimentalAutoDetectLongPolling;
+    } catch (_) {}
+    let canais = '';
+    try {
+      const r = performance.getEntriesByType('resource').filter(e => /firestore\.googleapis\.com/.test(e.name));
+      const n = rx => r.filter(e => rx.test(e.name)).length;
+      canais = ' | req Listen=' + n(/Listen/) + ' Write=' + n(/Write/) + ' (' + (r.length ? r[r.length - 1].initiatorType : 'sem req') + ')';
+    } catch (_) {}
+    return cfg + canais + ' | online=' + navigator.onLine;
+  }
+  function pintar() {
+    if (!diag.painel || !diag.painel.isConnected) return;
+    const linhas = diag.log.slice(-3).map(r => r.hora + ' ' + r.code + ' [' + r.origem + '] ' + r.etapas.map(e => e.s + (e.i ? '(' + e.i + ')' : '') + ' ' + e.ms + 'ms').join(' > '));
+    diag.painel.textContent = 'Diagnóstico v1.0.1\n' + linhas.join('\n') + '\n' + transporte();
+  }
+  function novoRegistro(code, origem) {
+    const r = { code: code || '?', origem, t0: performance.now(), hora: new Date().toTimeString().slice(0, 8), etapas: [] };
+    diag.log.push(r);
+    if (diag.log.length > 20) diag.log.shift();
+    diag.atual = r;
+    return r;
+  }
+  function trace(stage, info) {
+    const r = diag.atual;
+    if (!r) return;
+    r.etapas.push({ s: stage, i: info || '', ms: Math.round(performance.now() - r.t0) });
+    pintar();
+  }
+  function medir(stage, promessa) {
+    trace(stage + ':inicio');
+    return Promise.resolve(promessa).then(v => { trace(stage + ':ok'); return v; }, e => { trace(stage + ':ERRO', e && (e.code || e.name)); throw e; });
+  }
+  function ultimaEtapa() {
+    const r = diag.atual;
+    return r && r.etapas.length ? r.etapas[r.etapas.length - 1].s : 'nenhuma';
+  }
+
   function supported() {
     return typeof Html5Qrcode !== 'undefined' &&
       navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function';
@@ -69,7 +113,9 @@
         operation.valid = false;
         operation.controller.abort();
         beep(false);
-        toast('A leitura de ' + (code || 'pacote') + ' demorou demais e foi cancelada. Verifique a conexão e bipe novamente.', 'error', 8000);
+        const parou = ultimaEtapa();
+        trace('TIMEOUT', 'parou apos ' + parou);
+        toast('A leitura de ' + (code || 'pacote') + ' demorou demais e foi cancelada (parou em: ' + parou + '). Verifique a conexão e bipe novamente.', 'error', 8000);
         cancelOperation(operation);
         mountState.syncSaving();
       }, PROCESS_TIMEOUT_MS); };
@@ -86,10 +132,13 @@
       };
       iniciarWatchdog();
       try {
+        trace('onScan:inicio');
         await onScan(code, isCurrent, operation.controller.signal, () => isCurrent() ? startSaving(operation) : null, aguardarDecisao);
+        trace('onScan:fim');
         if (!encerrou && isCurrent() && window.U.feedbackStamp() === marca) toast('Leitura concluída' + (code ? ': ' + code : '') + '.', 'ok', 1800);
       } catch (error) {
         console.error('Falha ao processar leitura:', error && (error.code || error.name));
+        trace('onScan:ERRO', error && (error.code || error.name));
         if (!encerrou && isCurrent()) { beep(false); toast('Não foi possível processar a leitura. Tente novamente.', 'error', 6000); }
       } finally {
         clearTimeout(watchdog);
@@ -103,7 +152,7 @@
       if (saving) return;
       const value = extrairIdRegistro(rawValue === undefined ? input.value : rawValue);
       if (!value) { beep(false); toast('Informe um ID com pelo menos 11 dígitos numéricos.', 'warn'); return; }
-      if (!cameraOperation) cancelCameraOperation();
+      if (!cameraOperation) { cancelCameraOperation(); novoRegistro(value, 'manual'); }
       const operation = cameraOperation || beginOperation(false);
       if (!operation.valid || !isMounted()) return;
       if (!cameraOperation) { input.value = ''; input.focus(); }
@@ -124,6 +173,10 @@
     processing.appendChild(cancelProcessing);
     container.appendChild(manualWrap);
     container.appendChild(toggleBtn);
+    const painel = el('pre', { class: 'scan-diag', style: 'font-size:10px;line-height:1.3;opacity:.65;white-space:pre-wrap;word-break:break-all;margin:.5rem 0 0;font-family:monospace' });
+    container.appendChild(painel);
+    diag.painel = painel;
+    pintar();
     document.body.appendChild(processing);
     mountState.syncSaving = () => {
       input.disabled = !!saving;
@@ -175,6 +228,8 @@
         active.decoded = true;
         const code = extrairIdRegistro(decoded);
         const operation = beginOperation(true);
+        novoRegistro(code, 'camera');
+        trace('decodificado');
         // 1) LIDO: feedback imediato (som + vibracao + toast + faixa de processamento), antes de qualquer espera.
         processingText.textContent = code ? 'Lido: ' + code + ' — processando…' : 'Código inválido — encerrando câmera…';
         processing.hidden = false;
@@ -183,6 +238,7 @@
         if (code) toast('Lido: ' + code, 'ok', 1500);
         try {
           const closed = await finish(active);
+          trace('camera_fechada', closed ? 'ok' : 'FALHOU');
           if (!closed) {
             if (isMounted()) toast('Não foi possível encerrar a câmera. Feche a aba ou use a entrada manual.', 'error', 6000);
             return;
@@ -331,5 +387,5 @@
     return active.stopPromise;
   }
 
-  window.Scanner = { mount, stop, supported, startSaving, isSaving: () => !!saving };
+  window.Scanner = { mount, stop, supported, startSaving, trace, medir, isSaving: () => !!saving };
 })();

@@ -21,7 +21,7 @@
       const area = $('#segunda-form', container);
       area.innerHTML = '<p class="empty">Consultando pacote...</p>';
       try {
-        const pacote = await DB.getPacote(id);
+        const pacote = await Scanner.medir('getPacote', DB.getPacote(id));
         if (atual !== sequencia || !isCurrent()) return;
         if (!pacote) {
           area.innerHTML = '<p>Pacote não encontrado.</p>';

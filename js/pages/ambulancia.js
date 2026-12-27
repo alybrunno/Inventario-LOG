@@ -73,16 +73,16 @@
       const liberar = () => { if (leituraAtiva === leitura) { leituraAtiva = null; ocupada = false; } };
       signal.addEventListener('abort', liberar, { once: true });
       try {
-        const pacote = await DB.getPacote(pacoteId);
+        const pacote = await Scanner.medir('getPacote', DB.getPacote(pacoteId));
         if (!isCurrent() || (!Auth.isOperador() && !Auth.isSupervisor())) return;
         if (!pacote) throw new Error('Pacote não cadastrado.');
         if (pacote.reserva_ativa) throw new Error('Pacote já reservado em outro grupo.');
         if (U.FINALIZADOS.includes(pacote.status)) throw new Error('Pacote já finalizado.');
-        const abertas = await DB.gruposAbertosPorPacote([pacoteId]);
+        const abertas = await Scanner.medir('indice', DB.gruposAbertosPorPacote([pacoteId]));
         if (!isCurrent() || (!Auth.isOperador() && !Auth.isSupervisor())) return;
         if (abertas.has(pacoteId)) throw new Error('Pacote pertence a uma devolução aberta.');
         const tentativas = U.tentativasRealizadas(pacote);
-        pacotes.set(pacoteId, pacote); desenhar();
+        pacotes.set(pacoteId, pacote); desenhar(); Scanner.trace('incluido');
         if (tentativas >= 3) { beep(false); toast('Atenção: este pacote deveria ir para devolução. A inclusão é permitida como exceção.', 'warn', 7000); }
         else beep(true);
       } catch (e) { if (isCurrent()) { beep(false); toast(e.message || String(e), 'error'); } }

@@ -62,7 +62,7 @@
     id = extrairIdRegistro(id);
     if (!id) { beep(false); toast('Informe um ID com pelo menos 11 dígitos numéricos.', 'warn'); return; }
     let pacote;
-    try { pacote = await DB.getPacote(id); }
+    try { pacote = await Scanner.medir('getPacote', DB.getPacote(id)); }
     catch (error) {
       console.error('Falha ao consultar pacote:', error && (error.code || error.name));
       if (isCurrent()) toast('Não foi possível consultar o pacote. Verifique a conexão e tente novamente.', 'error', 6000);
@@ -78,6 +78,7 @@
     }
     if (pacote.reserva_ativa) { beep(false); $('#form-area', container).innerHTML = '<p>Pacote reservado em outro grupo. Conclua a conferência antes do registro físico.</p>'; return; }
     if (U.tentativasRealizadas(pacote) >= 3) beep(false);
+    Scanner.trace('formulario');
     const info = showForm(container, pacote._novo ? pacote : { ...pacote, _registroFisico: { nome: 'Consultando…', uid: 'Consultando…' } });
     if (!pacote._novo) {
       const indisponivel = { ...pacote, _registroFisico: { nome: 'Consulta indisponível', uid: 'Consulta indisponível' } };

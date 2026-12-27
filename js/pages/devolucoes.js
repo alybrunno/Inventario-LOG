@@ -196,7 +196,7 @@
       if (!id) { beep(false); toast('Informe um ID com pelo menos 11 dígitos numéricos.', 'warn'); return; }
       if (incluidos.includes(id)) { toast('Pacote já incluído.', 'warn'); beep(false); return; }
       let pacote;
-      try { pacote = await DB.getPacote(id); }
+      try { pacote = await Scanner.medir('getPacote', DB.getPacote(id)); }
       catch (error) {
         console.error('Falha ao consultar pacote:', error && (error.code || error.name));
         if (isCurrent()) { beep(false); toast('Não foi possível consultar o pacote. Verifique a conexão e tente novamente.', 'error', 6000); }
@@ -208,6 +208,7 @@
       if (incluidos.includes(id)) { toast('Pacote já incluído.', 'warn'); beep(false); return; }
       detalhesPacotes.set(id, pacote);
       incluidos.push(id);
+      Scanner.trace('incluido');
       beep(true);
       toast(`Pacote ${id} incluído.`, 'ok');
       renderIncluidos();

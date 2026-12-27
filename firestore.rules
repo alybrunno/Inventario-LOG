@@ -55,10 +55,11 @@ service cloud.firestore {
       allow delete: if sup();
     }
 
-    // historico: trilha de auditoria. Quem está ativo cria e lê; ninguém altera nem apaga.
+    // historico: trilha de auditoria. Quem está ativo cria e lê; ninguém altera; só supervisor apaga (lixeira, exclusão selecionada e Limpeza total).
     match /historico/{id} {
       allow read, create: if ativo();
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if sup();
     }
 
     // comprovantes: criados uma única vez (sem update); só supervisor apaga

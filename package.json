@@ -3,6 +3,7 @@
   "version": "2026.12.26",
   "private": true,
   "license": "UNLICENSED",
+  "author": "Alysson Brunno (Analista de dados)",
   "description": "Inventario LOG - ferramentas de build e testes (o app em si nao usa npm)",
   "scripts": {
     "build": "node build.mjs",

@@ -284,22 +284,40 @@ describe('4. Operador ativo: fluxos diários (código real do app)', () => {
   });
 });
 
-describe('5. historico: trilha imutável', () => {
-  test('operador e supervisor criam e leem; ninguém altera nem apaga', async () => {
+describe('5. historico: sem update; delete só do supervisor', () => {
+  test('operador e supervisor criam e leem; ninguém altera; operador não apaga', async () => {
     for (const uid of ['op', 'sup']) {
       const db = env.authenticatedContext(uid).firestore();
       await permitido(db.collection('historico').add({ tipo: 'teste', id_pacote: 'X', data_hora: new Date() }), uid + ' cria');
       await permitido(db.doc('historico/EV1').get(), uid + ' lê');
       await negado(db.doc('historico/EV1').update({ tipo: 'adulterado' }), uid + ' update');
       await negado(db.doc('historico/EV1').set({ tipo: 'adulterado' }, { merge: true }), uid + ' set merge');
-      await negado(db.doc('historico/EV1').delete(), uid + ' delete');
     }
+    await negado(env.authenticatedContext('op').firestore().doc('historico/EV1').delete(), 'operador delete');
   });
-  test('DB.deleteHistorico / deleteHistoricoByIds / clearCollection("historico") ficam NEGADOS, inclusive para supervisor', async () => {
+  test('operador NEGADO: DB.deleteHistorico (lixeira), deleteHistoricoByIds (Gerenciamento) e clearCollection("historico") (Limpeza total)', async () => {
+    const { DB } = carregarApp('op');
+    await negado(DB.deleteHistorico('EV1'), 'deleteHistorico (operador)');
+    await negado(DB.deleteHistoricoByIds(['EV1']), 'deleteHistoricoByIds (operador)');
+    await negado(DB.clearCollection('historico'), 'clearCollection historico (operador)');
+    await negado(carregarApp('off').DB.deleteHistorico('EV1'), 'deleteHistorico (desativado)');
+    await negado(carregarApp('offsup').DB.clearCollection('historico'), 'clearCollection (supervisor desativado)');
+    assert.ok((await env.authenticatedContext('sup').firestore().doc('historico/EV1').get()).exists, 'EV1 deve continuar existindo');
+  });
+  test('supervisor PERMITIDO: lixeira, excluir histórico selecionado e Limpeza total completa', async () => {
+    await env.withSecurityRulesDisabled(async ctx => { for (const i of ['A', 'B', 'C']) await ctx.firestore().doc('historico/DEL_' + i).set({ tipo: 'x' }); });
     const { DB } = carregarApp('sup');
-    await negado(DB.deleteHistorico('EV1'), 'deleteHistorico (supervisor)');
-    await negado(DB.deleteHistoricoByIds(['EV1']), 'deleteHistoricoByIds (supervisor)');
-    await negado(DB.clearCollection('historico'), 'clearCollection historico (supervisor)');
+    await permitido(DB.deleteHistorico('DEL_A'), 'deleteHistorico (supervisor)');
+    await permitido(DB.deleteHistoricoByIds(['DEL_B', 'DEL_C']), 'deleteHistoricoByIds (supervisor)');
+    await permitido(DB.addHistorico({ tipo: 'exclusao', id_pacote: null, operador: 'sup', detalhes: { alvo: 'historico', id: 'DEL_A' } }), 'registro da própria exclusão');
+    // sequência exata da Limpeza total (gerenciamento.js:394-399 + registro limpeza_total)
+    await permitido(DB.clearCollection('pacotes'), 'limpeza: pacotes');
+    await permitido(DB.clearCollection('devolucoes', true), 'limpeza: devolucoes');
+    await permitido(DB.clearCollection('comprovantes'), 'limpeza: comprovantes');
+    await permitido(DB.clearCollection('historico'), 'limpeza: historico');
+    await permitido(DB.addHistorico({ tipo: 'limpeza_total', operador: 'sup', operador_nome: 'Sup' }), 'registro limpeza_total');
+    const restante = await env.authenticatedContext('sup').firestore().collection('historico').get();
+    assert.equal(restante.size, 1);
   });
   test('o código do app não atualiza historico (nenhum update/set com merge em historico)', () => {
     const arquivos = [];

@@ -11,7 +11,7 @@ import { transform } from 'esbuild';
 const raiz = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(raiz, 'dist');
 const ANO = new Date().getFullYear();
-const CABECALHO = `/*! Inventário LOG - Copyright (c) ${ANO} Alysson. Todos os direitos reservados. Software proprietário: uso, cópia, modificação e redistribuição proibidos sem autorização por escrito. */\n`;
+const CABECALHO = `/*! Inventário LOG - Copyright (c) ${ANO} Alysson Brunno (Analista de dados). Todos os direitos reservados. Software proprietário: uso, cópia, modificação e redistribuição proibidos sem autorização por escrito. */\n`;
 
 fs.rmSync(dist, { recursive: true, force: true });
 fs.mkdirSync(dist, { recursive: true });

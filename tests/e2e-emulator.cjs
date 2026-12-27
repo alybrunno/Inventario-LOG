@@ -157,8 +157,8 @@ async function criarConta(email, senha) {
     {
       const { page, ctx, erros } = await sessao(contas.novo);
       await aguardarLogin(page, erros);
-      const perfil = await page.evaluate(async () => (await DB.getUsuario(Auth.current().uid)).perfil);
-      assert.equal(perfil, 'operador'); ok('conta nova: doc criado automaticamente como operador');
+      const info = await page.evaluate(async () => { const u = await DB.getUsuario(Auth.current().uid); return { perfil: u && u.perfil, incompleto: !!Auth.current()._perfilIncompleto }; });
+      assert.equal(info.perfil, 'operador', 'doc nao criado; fallback=' + info.incompleto + '; erros: ' + erros.join(' | ')); ok('conta nova: doc criado automaticamente como operador');
       await ctx.close();
     }
     // 4) Desativado: sem acesso

@@ -84,7 +84,7 @@ No Console → **Firestore** → aba *Rules*, cole o conteúdo de `firestore.rul
 
 1. **Authentication** → *Users* → adicione os usuários (email + senha).
 2. No primeiro login, cada usuário gera automaticamente seu documento na coleção `usuarios` com perfil `operador`.
-3. Para promover a **supervisor**, edite o documento em `usuarios/{uid}` e altere `perfil` para `supervisor` (apenas um supervisor ou admin do console pode fazer isso).
+3. Para promover a **supervisor**, edite o documento em `usuarios/{uid}` (Console ou supervisor ativo) e altere `perfil` para `supervisor`. As regras impedem que um operador altere o proprio perfil/ativo. Com o sign-up desligado no Console, contas novas so sao criadas pelo Console.
 
 ---
 
@@ -110,9 +110,7 @@ Acesse `http://localhost:8080`.
 
 ## Publicar no GitHub Pages
 
-1. Faça commit e push para um repositório no GitHub.
-2. **Settings** → **Pages** → *Source*: branch `main`, pasta `/root`.
-3. Acesse a URL fornecida (`https://usuario.github.io/InventarioLOG/`).
+O site publicado e o conteudo minificado de `dist/` (gerado por `npm run build`), nunca o codigo-fonte. Passo a passo seguro em [docs/PUBLICACAO.md](docs/PUBLICACAO.md). Resumo: **Settings > Pages > Source = "GitHub Actions"**; o workflow `.github/workflows/pages.yml` roda o build e publica `dist/` a cada push em `main`.
 
 ---
 

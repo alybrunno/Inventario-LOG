@@ -7,7 +7,8 @@
   "scripts": {
     "build": "node build.mjs",
     "test:rules": "node tests/run-rules.mjs",
-    "test:csv": "node tests/csv-injection.test.mjs"
+    "test:csv": "node --test tests/csv-injection.test.mjs",
+    "test:e2e": "node tests/run-e2e.mjs dist chromium"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",

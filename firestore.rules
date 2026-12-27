@@ -2,77 +2,94 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Helpers
-    function isSignedIn() {
+    // ---------- Helpers ----------
+    function signed() {
       return request.auth != null;
     }
-    function perfil() {
-      return get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data.perfil;
+    function meuDoc() {
+      return get(/databases/$(database)/documents/usuarios/$(request.auth.uid));
     }
-    function isSupervisor() {
-      return isSignedIn() && perfil() == 'supervisor';
+    // Usuário autenticado, com doc em usuarios/{uid} e ativo == true
+    function ativo() {
+      return signed()
+        && exists(/databases/$(database)/documents/usuarios/$(request.auth.uid))
+        && meuDoc().data.ativo == true;
+    }
+    // Supervisor ativo
+    function sup() {
+      return ativo() && meuDoc().data.perfil == 'supervisor';
     }
 
-    // usuarios: cada um lê/cria o próprio doc; supervisor gerencia todos
+    // usuarios:
+    //  - leitura: o próprio doc (mesmo inativo, para o app decidir o que mostrar) ou supervisor
+    //  - create: só o próprio doc, como operador ativo, com exatamente os campos que
+    //    DB.ensureUsuario grava; ninguém escolhe perfil/ativo superiores
+    //  - update: supervisor altera tudo; o próprio usuário ativo só altera nome/nome_auto
+    //  - delete: supervisor
     match /usuarios/{uid} {
-      allow read: if isSignedIn();
-      // permite o próprio usuário autenticado criar seu doc no primeiro login.
-      // Não exige um valor específico de perfil para evitar falha silenciosa
-      // na criação; o app já define 'operador' por padrão.
-      allow create: if isSignedIn() && request.auth.uid == uid;
-      allow update: if isSupervisor() || (isSignedIn() && request.auth.uid == uid);
-      allow delete: if isSupervisor();
+      allow read: if (signed() && request.auth.uid == uid) || sup();
+      allow create: if signed() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['uid', 'nome', 'email', 'perfil', 'ativo', 'nome_auto'])
+        && request.resource.data.keys().hasAll(['uid', 'nome', 'email', 'perfil', 'ativo'])
+        && request.resource.data.uid == uid
+        && request.resource.data.perfil == 'operador'
+        && request.resource.data.ativo == true
+        && request.resource.data.nome is string
+        && request.resource.data.email is string;
+      allow update: if sup()
+        || (signed() && request.auth.uid == uid && ativo()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nome', 'nome_auto']));
+      allow delete: if sup();
     }
 
-    // pacotes: operador e supervisor podem ler/escrever; apenas supervisor apaga (RN-12)
+    // pacotes: operador e supervisor ativos leem/escrevem; só supervisor apaga (RN-12)
     match /pacotes/{id} {
-      allow read, create, update: if isSignedIn();
-      allow delete: if isSupervisor();
+      allow read, create, update: if ativo();
+      allow delete: if sup();
     }
 
-    // devolucoes: idem. Ambulâncias com exclusao_restrita=true também só podem
-    // ser apagadas por supervisor; esta proteção só vale se as regras forem implantadas.
+    // devolucoes (inclui Ambulâncias): idem. Ambulâncias com exclusao_restrita=true
+    // também só podem ser apagadas por supervisor (delete já é só supervisor).
     match /devolucoes/{id} {
-      allow read, create, update: if isSignedIn();
-      allow delete: if isSupervisor();
+      allow read, create, update: if ativo();
+      allow delete: if sup();
     }
 
-    // historico: todos autenticados criam/leem; apenas supervisor apaga
+    // historico: trilha de auditoria. Quem está ativo cria e lê; ninguém altera nem apaga.
     match /historico/{id} {
-      allow read, create: if isSignedIn();
-      allow update: if isSignedIn();
-      allow delete: if isSupervisor();
+      allow read, create: if ativo();
+      allow update, delete: if false;
     }
 
-    // comprovantes: todos autenticados; apenas supervisor apaga
+    // comprovantes: criados uma única vez (sem update); só supervisor apaga
     match /comprovantes/{id} {
-      allow read, create: if isSignedIn();
-      allow delete: if isSupervisor();
+      allow read, create: if ativo();
+      allow delete: if sup();
     }
 
     // roteirizacoes: planejamento completo serializado; supervisor pode apagar
     // rascunhos/aprovados, mas o app bloqueia aprovações ainda pendentes.
     match /roteirizacoes/{id} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn()
+      allow read: if ativo();
+      allow create: if ativo()
         && request.resource.data.keys().hasOnly(['revisao', 'payload'])
         && request.resource.data.revisao is int
         && request.resource.data.revisao == 1
         && request.resource.data.payload is string
         && request.resource.data.payload.size() <= 700000;
-      allow update: if isSignedIn()
+      allow update: if ativo()
         && request.resource.data.keys().hasOnly(['revisao', 'payload'])
         && request.resource.data.revisao is int
         && request.resource.data.revisao == resource.data.revisao + 1
         && request.resource.data.payload is string
         && request.resource.data.payload.size() <= 700000;
-      allow delete: if isSupervisor();
+      allow delete: if sup();
     }
 
     // roteirizacoes_resumos: listagem sem endereços/coordenadas
     match /roteirizacoes_resumos/{id} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn()
+      allow read: if ativo();
+      allow create: if ativo()
         && request.resource.data.keys().hasOnly(['revisao', 'criado_por', 'criado_por_nome', 'total_pacotes', 'total_rotas', 'estado', 'atualizada_em'])
         && request.resource.data.revisao is int
         && request.resource.data.revisao == 1
@@ -86,7 +103,7 @@ service cloud.firestore {
         && request.resource.data.total_rotas <= 1000
         && request.resource.data.estado is string
         && request.resource.data.atualizada_em is timestamp;
-      allow update: if isSignedIn()
+      allow update: if ativo()
         && request.resource.data.keys().hasOnly(['revisao', 'criado_por', 'criado_por_nome', 'total_pacotes', 'total_rotas', 'estado', 'atualizada_em'])
         && request.resource.data.revisao is int
         && request.resource.data.revisao == resource.data.revisao + 1
@@ -100,7 +117,9 @@ service cloud.firestore {
         && request.resource.data.total_rotas <= 1000
         && request.resource.data.estado is string
         && request.resource.data.atualizada_em is timestamp;
-      allow delete: if isSupervisor();
+      allow delete: if sup();
     }
+
+    // Tudo o que não está listado acima é negado por padrão.
   }
 }

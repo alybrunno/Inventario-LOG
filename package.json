@@ -1,0 +1,17 @@
+{
+  "name": "inventariolog",
+  "version": "2026.12.26",
+  "private": true,
+  "license": "UNLICENSED",
+  "description": "Inventario LOG - ferramentas de build e testes (o app em si nao usa npm)",
+  "scripts": {
+    "build": "node build.mjs",
+    "test:rules": "node tests/run-rules.mjs",
+    "test:csv": "node tests/csv-injection.test.mjs"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "esbuild": "^0.28.2",
+    "firebase": "^13.5.1"
+  }
+}

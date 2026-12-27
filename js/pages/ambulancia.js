@@ -3,7 +3,9 @@
 
   async function render(container) {
     container.innerHTML = `<h2 class="page-title">Ambulância</h2><div class="btn-row"><button class="btn btn-primary" id="amb-nova">+ Nova Ambulância</button></div><div class="card"><h3>Ambulâncias</h3><div id="amb-lista"><p class="empty">Carregando...</p></div></div>`;
-    $('#amb-nova', container).addEventListener('click', () => criar(container));
+    const nova = $('#amb-nova', container);
+    nova.hidden = !!Auth.isLeitor();
+    nova.addEventListener('click', () => { if (!Auth.isLeitor()) criar(container); });
     await listar(container);
   }
 
@@ -40,6 +42,7 @@
   }
 
   function criar(container) {
+    if (!Auth.isOperador() && !Auth.isSupervisor()) return;
     const id = U.uid('AMB-');
     const pacotes = new Map();
     let ocupada = false;
@@ -54,12 +57,13 @@
         const item = el('div', { class: 'list-item' });
         item.innerHTML = `<span class="grow">${escapeHtml(pacoteId)} ${U.statusBadge(pacote.status)}${U.tentativasRealizadas(pacote) >= 3 ? '<span class="badge badge-devolucao">Deveria ir para devolução</span>' : ''}</span>`;
         const remover = el('button', { class: 'btn btn-ghost btn-sm', text: 'Remover' });
-        remover.addEventListener('click', () => { if (!pendente) { pacotes.delete(pacoteId); desenhar(); } });
+        remover.addEventListener('click', () => { if (!pendente && (Auth.isOperador() || Auth.isSupervisor())) { pacotes.delete(pacoteId); desenhar(); } });
         item.appendChild(remover); area.appendChild(item);
       });
     }
     let leituraAtiva = null;
     Scanner.mount($('#amb-scanner', body), async (valor, isCurrent, signal) => {
+      if (!Auth.isOperador() && !Auth.isSupervisor()) return;
       const pacoteId = normalizeId(valor);
       if (pendente || ocupada) return;
       if (pacotes.has(pacoteId)) { toast('Pacote já incluído.', 'warn'); beep(false); return; }
@@ -70,13 +74,13 @@
       signal.addEventListener('abort', liberar, { once: true });
       try {
         const pacote = await DB.getPacote(pacoteId);
-        if (!isCurrent()) return;
+        if (!isCurrent() || (!Auth.isOperador() && !Auth.isSupervisor())) return;
         if (!pacote) throw new Error('Pacote não cadastrado.');
         if (pacote.reserva_ativa) throw new Error('Pacote já reservado em outro grupo.');
         if (U.FINALIZADOS.includes(pacote.status)) throw new Error('Pacote já finalizado.');
-        const abertas = await DB.listDevolucoes('aberta');
-        if (!isCurrent()) return;
-        if (abertas.some(dev => (dev.pacotes || []).includes(pacoteId))) throw new Error('Pacote pertence a uma devolução aberta.');
+        const abertas = await DB.gruposAbertosPorPacote([pacoteId]);
+        if (!isCurrent() || (!Auth.isOperador() && !Auth.isSupervisor())) return;
+        if (abertas.has(pacoteId)) throw new Error('Pacote pertence a uma devolução aberta.');
         const tentativas = U.tentativasRealizadas(pacote);
         pacotes.set(pacoteId, pacote); desenhar();
         if (tentativas >= 3) { beep(false); toast('Atenção: este pacote deveria ir para devolução. A inclusão é permitida como exceção.', 'warn', 7000); }
@@ -88,6 +92,7 @@
     U.modal({ title: 'Nova Ambulância', body, wide: true, canClose: () => !Scanner.isSaving(), actions: [
       { label: 'Cancelar', class: 'btn-ghost', onClick: () => Scanner.stop() },
       { label: 'Criar Ambulância', class: 'btn-primary', keepOpen: true, onClick: async close => {
+        if (!Auth.isOperador() && !Auth.isSupervisor()) return false;
         if (ocupada) return false;
         if (!pendente) pendente = { id, nome: $('#amb-nome', body).value.trim(), motorista: $('#amb-motorista', body).value.trim(), data_saida: $('#amb-data', body).value, pacotes: [...pacotes.keys()] };
         if (!pendente.nome || !pendente.motorista || !pendente.data_saida || !pendente.pacotes.length) { pendente = null; toast('Informe nome, motorista, data de saída e pacotes.', 'warn'); return false; }

@@ -310,10 +310,10 @@
       body,
       wide: true,
       listLayout: true,
-      actions: [
-        { label: '📄 CSV', class: 'btn-ghost', keepOpen: true, onClick: () => { exportCsv(headers, sorted, fileBase); return false; } },
-        { label: '📑 PDF', class: 'btn-ghost', keepOpen: true, onClick: () => { exportPdf(title, headers, sorted, fileBase); return false; } },
-        { label: '🖼 Imagem', class: 'btn-ghost', keepOpen: true, onClick: () => { exportImage(title, sorted, fileBase); return false; } }
+      actions: !Auth.isOperador() && !Auth.isSupervisor() ? [] : [
+        { label: '📄 CSV', class: 'btn-ghost', keepOpen: true, onClick: () => { if (Auth.isOperador() || Auth.isSupervisor()) exportCsv(headers, sorted, fileBase); return false; } },
+        { label: '📑 PDF', class: 'btn-ghost', keepOpen: true, onClick: () => { if (Auth.isOperador() || Auth.isSupervisor()) exportPdf(title, headers, sorted, fileBase); return false; } },
+        { label: '🖼 Imagem', class: 'btn-ghost', keepOpen: true, onClick: () => { if (Auth.isOperador() || Auth.isSupervisor()) exportImage(title, sorted, fileBase); return false; } }
       ]
     });
   }

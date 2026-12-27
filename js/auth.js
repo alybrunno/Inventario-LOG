@@ -11,6 +11,7 @@
   function current() { return currentUser; }
   function isSupervisor() { return currentUser && currentUser.perfil === 'supervisor'; }
   function isOperador() { return currentUser && currentUser.perfil === 'operador'; }
+  function isLeitor() { return currentUser && currentUser.perfil === 'leitor'; }
   function canDelete() { return isSupervisor(); }
 
   function onChange(cb) { listeners.push(cb); }
@@ -47,25 +48,14 @@
       if (user) {
         try {
           currentUser = await window.DB.ensureUsuario(user);
-          if (currentUser && currentUser.ativo === false) {
-            toast('Usuário inativo. Contate o supervisor.', 'error');
-            await logout();
-            currentUser = null;
+          if (!currentUser || currentUser.ativo !== true || !['supervisor', 'operador', 'leitor'].includes(currentUser.perfil)) {
+            throw new Error('Perfil inativo ou desconhecido.');
           }
         } catch (e) {
-          // Falha ao criar/ler o doc em "usuarios" (ex.: regras do Firestore).
-          // NÃO impede o login: usa um perfil mínimo (operador) para que o
-          // usuário autenticado consiga entrar no app mesmo assim.
-          console.error('[Auth.init] ensureUsuario falhou; usando perfil mínimo (operador):', e && e.code);
-          toast('Aviso: não foi possível carregar seu perfil (' + (e.code || e.message || e) + '). Entrando como operador.', 'warn', 6000);
-          currentUser = {
-            uid: user.uid,
-            nome: user.displayName || (user.email ? user.email.split('@')[0] : 'Usuário'),
-            email: user.email || '',
-            perfil: 'operador',
-            ativo: true,
-            _perfilIncompleto: true
-          };
+          console.error('[Auth.init] perfil não validado:', e && (e.code || e.name));
+          currentUser = null;
+          toast('Não foi possível validar um perfil ativo. Acesso bloqueado.', 'error', 6000);
+          try { await auth.signOut(); } catch (_) {}
         }
       } else {
         currentUser = null;
@@ -84,5 +74,5 @@
     return true;
   }
 
-  window.Auth = { init, login, resetPassword, logout, current, isSupervisor, isOperador, canDelete, requireDelete, onChange, patchCurrent };
+  window.Auth = { init, login, resetPassword, logout, current, isSupervisor, isOperador, isLeitor, canDelete, requireDelete, onChange, patchCurrent };
 })();

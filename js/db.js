@@ -11,9 +11,25 @@
     devolucoes: () => db.collection('devolucoes'),
     usuarios: () => db.collection('usuarios'),
     historico: () => db.collection('historico'),
-    comprovantes: () => db.collection('comprovantes')
+    comprovantes: () => db.collection('comprovantes'),
+    indice: () => db.collection('indice'),
+    conferencias: () => db.collection('conferencias'),
+    controle: () => db.collection('controle_indice').doc('estado')
   };
   const now = () => firebase.firestore.FieldValue.serverTimestamp();
+  // Limite de itens por gravação de composição: as regras do Firestore limitam os acessos a documentos por gravação.
+  const TAM_LOTE = 20;
+
+  function dividirEmLotes(lista, tamanho = TAM_LOTE) {
+    const lotes = [];
+    for (let i = 0; i < lista.length; i += tamanho) lotes.push(lista.slice(i, i + tamanho));
+    return lotes;
+  }
+
+  // Erro com dados da gravação parcial: ids já gravados e ids que ficaram de fora.
+  function erroParcial(mensagem, codigo, extra) {
+    return Object.assign(new Error(mensagem), { codigo, ...extra });
+  }
 
   function ambulanciaExclusaoRestrita(dados) {
     return dados && dados.tipo === 'ambulancia' && dados.exclusao_restrita === true;
@@ -28,11 +44,41 @@
     if (reserva && (!tipo || reserva.tipo !== tipo || reserva.id !== id)) throw new Error('Pacote reservado em ' + (reserva.tipo === 'ambulancia' ? 'outra Ambulância' : 'uma devolução aberta') + '.');
   }
 
+  async function lerPorIds(colecao, ids) {
+    const unicos = [...new Set(ids)];
+    const blocos = [];
+    for (let i = 0; i < unicos.length; i += 10) blocos.push(unicos.slice(i, i + 10));
+    const porBloco = await emParalelo(blocos, async chunk => {
+      const snap = await colecao().where(firebase.firestore.FieldPath.documentId(), 'in', chunk).get();
+      return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    });
+    return porBloco.flat();
+  }
+
+  // Devoluções abertas que contêm cada pacote, consultadas pelo índice (Map id -> [idsDeDevolucao]).
+  async function gruposAbertosPorPacote(ids) {
+    const normalizados = [...new Set((ids || []).map(normalizeId).filter(Boolean))];
+    const resultado = new Map();
+    if (!normalizados.length) return resultado;
+    const entradas = await lerPorIds(col.indice, normalizados);
+    const grupoIds = [...new Set(entradas.flatMap(entrada => entrada.grupos || []))];
+    const grupos = new Map((await lerPorIds(col.devolucoes, grupoIds)).map(grupo => [grupo.id, grupo]));
+    entradas.forEach(entrada => {
+      const abertos = (entrada.grupos || []).filter(grupoId => {
+        const grupo = grupos.get(grupoId);
+        return grupo && grupo.status === 'aberta' && grupo.tipo !== 'ambulancia' && (grupo.pacotes || []).some(item => normalizeId(item) === entrada.id);
+      });
+      if (abertos.length) resultado.set(entrada.id, abertos);
+    });
+    return resultado;
+  }
+
   async function verificarDevolucaoLegada(ids, permitida) {
-    const procurados = new Set(ids.map(normalizeId));
-    const abertas = await listDevolucoes('aberta');
-    const conflito = abertas.find(dev => dev.id !== permitida && (dev.pacotes || []).some(id => procurados.has(normalizeId(id))));
-    if (conflito) throw new Error('Pacote pertence à devolução aberta ' + conflito.id + '.');
+    const grupos = await gruposAbertosPorPacote(ids);
+    for (const abertos of grupos.values()) {
+      const conflito = abertos.find(grupoId => grupoId !== permitida);
+      if (conflito) throw new Error('Pacote pertence à devolução aberta ' + conflito + '.');
+    }
   }
 
   // ---------- PACOTES ----------
@@ -133,6 +179,7 @@
       const snap = await transaction.get(ref);
       if (snap.exists) verificarReserva(snap.data());
       transaction.delete(ref);
+      transaction.delete(col.indice().doc(normalizeId(id)));
     });
   }
 
@@ -140,8 +187,8 @@
     ids = (ids || []).map(normalizeId).filter(Boolean);
     await verificarDevolucaoLegada(ids);
     let apagados = 0;
-    for (let i = 0; i < ids.length; i += 166) {
-      const chunk = ids.slice(i, i + 166);
+    for (let i = 0; i < ids.length; i += 160) {
+      const chunk = ids.slice(i, i + 160);
       const operador = window.Auth && Auth.current() ? Auth.current() : null;
       const refs = chunk.map(id => col.pacotes().doc(id));
       const eventos = chunk.map(() => col.historico().doc());
@@ -150,6 +197,7 @@
         snaps.forEach(snap => { if (snap.exists) verificarReserva(snap.data()); });
         chunk.forEach((id, indice) => {
           transaction.delete(refs[indice]);
+          transaction.delete(col.indice().doc(id));
           transaction.set(eventos[indice], { tipo: 'exclusao', id_pacote: id, status_anterior: null, status_novo: null, operador: operador ? operador.uid : null, operador_nome: operador ? operador.nome : null, data_hora: now(), detalhes: { alvo: 'pacote' } });
         });
       });
@@ -395,61 +443,194 @@
   }
 
   // ---------- DEVOLUÇÕES ----------
+  // A composição de uma devolução só é gravada em lotes de até TAM_LOTE pacotes. Cada lote é uma
+  // transação que atualiza juntos: o grupo (pacotes, revisao, ultimo_lote, tipo_alteracao), o índice de cada
+  // pacote do lote, os pacotes, o histórico e o contador controle_indice/estado. As regras do Firestore
+  // recusam qualquer gravação de composição que não traga esse conjunto coerente.
   async function createDevolucao(data) {
     const id = data.id || uid('DEV-');
-    await adicionarPacotesDevolucao(id, data.pacotes || [], data.operador_criacao, true);
+    try { await adicionarPacotesDevolucao(id, data.pacotes || [], data.operador_criacao, true); }
+    catch (erro) { if (erro && erro.codigo && !erro.devolucaoId) erro.devolucaoId = id; throw erro; }
     return id;
   }
 
+  function normalizarLista(ids) {
+    return [...new Set((ids || []).map(normalizeId).filter(Boolean))];
+  }
+
   async function adicionarPacotesDevolucao(id, ids, operador, criar = false) {
-    ids = [...new Set(ids.map(normalizeId).filter(Boolean))];
-    if (!ids.length || ids.length > 124) throw new Error('Informe entre 1 e 124 pacotes por operação para respeitar o limite de escritas do Firestore.');
-    const abertas = await listDevolucoes('aberta');
-    const conflito = abertas.find(dev => dev.id !== id && (dev.pacotes || []).some(item => ids.includes(normalizeId(item))));
-    if (conflito) throw new Error('Pacote já pertence à devolução aberta ' + conflito.id + '.');
+    ids = normalizarLista(ids);
+    if (!ids.length) throw new Error('Informe ao menos um pacote.');
+    const grupos = await gruposAbertosPorPacote(ids);
+    for (const [pacoteId, abertos] of grupos) {
+      const conflito = abertos.find(grupoId => grupoId !== id);
+      if (conflito) throw new Error('Pacote ' + pacoteId + ' já pertence à devolução aberta ' + conflito + '.');
+    }
     const ref = col.devolucoes().doc(id);
-    const refs = ids.map(item => col.pacotes().doc(item));
-    const eventos = ids.map(() => col.historico().doc());
     const nome = window.Auth && Auth.current() ? Auth.current().nome : null;
-    await db.runTransaction(async transaction => {
-      const grupoSnap = await transaction.get(ref);
-      if (criar && grupoSnap.exists) throw new Error('Devolução já existe.');
-      if (!criar && (!grupoSnap.exists || grupoSnap.data().tipo === 'ambulancia' || grupoSnap.data().status !== 'aberta')) throw new Error('Devolução não está aberta.');
-      const grupo = grupoSnap.exists ? grupoSnap.data() : { id, status: 'aberta', criada_em: now(), conferida_em: null, operador_criacao: operador || null, operador_conferencia: null, pacotes: [], pacotes_conferidos: [], pacotes_faltantes: [] };
-      const anteriores = grupo.pacotes || [];
-      const snaps = await Promise.all(refs.map(pacote => transaction.get(pacote)));
-      snaps.forEach((snap, indice) => {
-        if (!snap.exists) throw new Error('Pacote não cadastrado: ' + ids[indice]);
-        verificarReserva(snap.data(), 'devolucao', id);
-      });
-      const pacotes = [...new Set([...anteriores, ...ids])];
-      if (new TextEncoder().encode(JSON.stringify(pacotes)).length > 700000) throw new Error('Devolução excede o tamanho seguro do documento.');
-      transaction.set(ref, { ...grupo, pacotes });
-      snaps.forEach((snap, indice) => {
-        if (anteriores.includes(ids[indice])) return;
-        transaction.set(refs[indice], { status: STATUS.AGUARDANDO_DEV, devolucao_id: id, reserva_ativa: { tipo: 'devolucao', id, status_anterior: snap.data().status || null }, atualizado_em: now() }, { merge: true });
-        transaction.set(eventos[indice], { tipo: 'devolucao', id_pacote: ids[indice], status_anterior: snap.data().status || null, status_novo: STATUS.AGUARDANDO_DEV, operador: operador || null, operador_nome: nome, data_hora: now(), detalhes: { acao: 'incluido_devolucao', devolucao_id: id } });
-      });
-    });
+    const lotes = dividirEmLotes(ids);
+    const gravados = [];
+    for (let numero = 0; numero < lotes.length; numero++) {
+      const lote = lotes[numero];
+      const restantes = () => lotes.slice(numero).flat();
+      try {
+        const novos = await db.runTransaction(async transaction => {
+          const criando = criar && numero === 0;
+          const controleSnap = await transaction.get(col.controle());
+          if (!controleSnap.exists) throw new Error('Índice de devoluções não inicializado; avise o administrador.');
+          const grupoSnap = await transaction.get(ref);
+          if (criando && grupoSnap.exists) throw new Error('Devolução já existe.');
+          if (!criando && (!grupoSnap.exists || grupoSnap.data().tipo === 'ambulancia' || grupoSnap.data().status !== 'aberta')) {
+            throw erroParcial('Devolução ' + id + ' não está mais aberta.', 'DEVOLUCAO_FECHADA', { devolucaoId: id, adicionados: gravados.slice(), restantes: restantes() });
+          }
+          const grupo = grupoSnap.exists ? grupoSnap.data() : null;
+          const anteriores = grupo ? grupo.pacotes || [] : [];
+          const pendentes = lote.filter(item => !anteriores.map(normalizeId).includes(item));
+          if (!pendentes.length) return [];
+          const refsPacotes = pendentes.map(item => col.pacotes().doc(item));
+          const refsIndice = pendentes.map(item => col.indice().doc(item));
+          const [pacotes, indices] = await Promise.all([Promise.all(refsPacotes.map(r => transaction.get(r))), Promise.all(refsIndice.map(r => transaction.get(r)))]);
+          const outrosGrupos = [...new Set(indices.flatMap(snap => snap.exists ? snap.data().grupos || [] : []))];
+          const situacao = new Map();
+          await Promise.all(outrosGrupos.map(async grupoId => { situacao.set(grupoId, await transaction.get(col.devolucoes().doc(grupoId))); }));
+          pacotes.forEach((snap, indice) => {
+            if (!snap.exists) throw new Error('Pacote não cadastrado: ' + pendentes[indice]);
+            verificarReserva(snap.data(), 'devolucao', id);
+            const entradas = indices[indice].exists ? indices[indice].data().grupos || [] : [];
+            const abertas = entradas.filter(grupoId => { const g = situacao.get(grupoId); return g && g.exists && g.data().status === 'aberta' && g.data().tipo !== 'ambulancia' && (g.data().pacotes || []).map(normalizeId).includes(pendentes[indice]); });
+            if (abertas.length) throw new Error('Pacote ' + pendentes[indice] + ' já pertence à devolução aberta ' + abertas[0] + '.');
+            if (entradas.length > 1) throw new Error('Índice do pacote ' + pendentes[indice] + ' precisa ser reconciliado; avise o administrador.');
+          });
+          const todos = [...anteriores, ...pendentes];
+          if (new TextEncoder().encode(JSON.stringify(todos)).length > 700000) throw new Error('Devolução excede o tamanho seguro do documento.');
+          const revisao = grupo ? (grupo.revisao || 0) + 1 : 1;
+          const composicao = { pacotes: todos, revisao, ultimo_lote: pendentes, tipo_alteracao: 'adicionar' };
+          if (grupo) transaction.set(ref, composicao, { merge: true });
+          else transaction.set(ref, { id, status: 'aberta', criada_em: now(), conferida_em: null, operador_criacao: operador || null, operador_conferencia: null, pacotes_conferidos: [], pacotes_faltantes: [], ...composicao });
+          pendentes.forEach((item, indice) => {
+            transaction.set(refsIndice[indice], { grupos: [id], grupo_alterado: id });
+            transaction.set(refsPacotes[indice], { status: STATUS.AGUARDANDO_DEV, devolucao_id: id, reserva_ativa: { tipo: 'devolucao', id, status_anterior: pacotes[indice].data().status || null }, atualizado_em: now() }, { merge: true });
+            transaction.set(col.historico().doc(), { tipo: 'devolucao', id_pacote: item, status_anterior: pacotes[indice].data().status || null, status_novo: STATUS.AGUARDANDO_DEV, operador: operador || null, operador_nome: nome, data_hora: now(), detalhes: { acao: 'incluido_devolucao', devolucao_id: id } });
+          });
+          transaction.update(col.controle(), { revisao: (controleSnap.data().revisao || 0) + 1 });
+          return pendentes;
+        });
+        gravados.push(...novos);
+      } catch (erro) {
+        if (erro && erro.codigo === 'DEVOLUCAO_FECHADA') throw erro;
+        if (gravados.length || numero > 0) throw erroParcial((erro && erro.message) || 'Falha ao gravar a devolução.', 'GRAVACAO_PARCIAL', { devolucaoId: id, adicionados: gravados.slice(), restantes: restantes(), causa: erro });
+        throw erro;
+      }
+    }
+    return { devolucaoId: id, adicionados: gravados };
+  }
+
+  async function removerPacotesDevolucao(id, pacoteIds, operador) {
+    const ids = normalizarLista(pacoteIds);
+    const lotes = dividirEmLotes(ids);
+    const removidos = [];
+    for (let numero = 0; numero < lotes.length; numero++) {
+      const lote = lotes[numero];
+      try {
+        const feitos = await db.runTransaction(async transaction => {
+          const grupoRef = col.devolucoes().doc(id);
+          const controleSnap = await transaction.get(col.controle());
+          if (!controleSnap.exists) throw new Error('Índice de devoluções não inicializado; avise o administrador.');
+          const grupoSnap = await transaction.get(grupoRef);
+          if (!grupoSnap.exists || grupoSnap.data().tipo === 'ambulancia' || grupoSnap.data().status !== 'aberta') throw new Error('Devolução não está aberta.');
+          const grupo = grupoSnap.data();
+          const atuais = (grupo.pacotes || []).map(normalizeId);
+          const alvo = lote.filter(item => atuais.includes(item));
+          if (!alvo.length) return [];
+          const refsPacotes = alvo.map(item => col.pacotes().doc(item));
+          const refsIndice = alvo.map(item => col.indice().doc(item));
+          const [pacotes, indices] = await Promise.all([Promise.all(refsPacotes.map(r => transaction.get(r))), Promise.all(refsIndice.map(r => transaction.get(r)))]);
+          pacotes.forEach((snap, indice) => {
+            if (!snap.exists) throw new Error('Pacote não encontrado: ' + alvo[indice]);
+            const pacote = snap.data();
+            verificarReserva(pacote, 'devolucao', id);
+            if (!pacote.reserva_ativa || pacote.status !== STATUS.AGUARDANDO_DEV) throw new Error('Não é possível remover pacote já conferido, legado ou com status alterado (' + alvo[indice] + ').');
+          });
+          const restantes = (grupo.pacotes || []).filter(item => !alvo.includes(normalizeId(item)));
+          transaction.set(grupoRef, { pacotes: restantes, revisao: (grupo.revisao || 0) + 1, ultimo_lote: alvo, tipo_alteracao: 'remover' }, { merge: true });
+          alvo.forEach((item, indice) => {
+            const entradas = indices[indice].exists ? indices[indice].data().grupos || [] : [];
+            transaction.set(refsIndice[indice], { grupos: entradas.filter(grupoId => grupoId !== id), grupo_alterado: id });
+            const anterior = pacotes[indice].data().reserva_ativa.status_anterior || null;
+            transaction.set(refsPacotes[indice], { status: anterior, reserva_ativa: null, devolucao_id: null, atualizado_em: now() }, { merge: true });
+            transaction.set(col.historico().doc(), { tipo: 'devolucao', id_pacote: item, status_anterior: pacotes[indice].data().status, status_novo: anterior, operador: operador ? operador.uid : null, operador_nome: operador ? operador.nome : null, data_hora: now(), detalhes: { acao: 'removido_devolucao', devolucao_id: id } });
+          });
+          transaction.update(col.controle(), { revisao: (controleSnap.data().revisao || 0) + 1 });
+          return alvo;
+        });
+        removidos.push(...feitos);
+      } catch (erro) {
+        if (removidos.length || numero > 0) throw erroParcial((erro && erro.message) || 'Falha ao remover pacotes.', 'GRAVACAO_PARCIAL', { devolucaoId: id, removidos: removidos.slice(), causa: erro });
+        throw erro;
+      }
+    }
+    return removidos;
   }
 
   async function removerPacoteDevolucao(id, pacoteId, operador) {
-    pacoteId = normalizeId(pacoteId);
-    const grupoRef = col.devolucoes().doc(id), pacoteRef = col.pacotes().doc(pacoteId), eventoRef = col.historico().doc();
+    return removerPacotesDevolucao(id, [pacoteId], operador);
+  }
+
+  // Conferência de uma Devolução (Leitor, Operador e Supervisor usam o mesmo caminho): grava um documento de
+  // progresso e processa um pacote por transação (pacote + histórico + progresso). Só ao final fecha a devolução.
+  async function conferirDevolucao(devId, conferidos, operador, aoProgredir) {
+    const dev = await getDevolucao(devId);
+    if (!dev || dev.tipo === 'ambulancia') throw new Error('Devolução não encontrada.');
+    if (dev.status !== 'aberta') throw new Error('Devolução já foi concluída por outra pessoa.');
+    const lista = (dev.pacotes || []).slice();
+    const listaNormalizada = lista.map(normalizeId);
+    const escolhidos = [...new Set((conferidos || []).map(normalizeId))].filter(item => listaNormalizada.includes(item));
+    const uidOperador = operador ? operador.uid : null;
+    const jobRef = col.conferencias().doc();
+    const jobId = jobRef.id;
+    await jobRef.set({ grupo: devId, operador: uidOperador, status: 'processando', revisao: dev.revisao || 0, pacotes: lista, conferidos: escolhidos, processados: [], ultimo_pacote: '' });
+    const revisaoMudou = () => new Error('A devolução ou sua composição mudou; atualize a conferência antes de finalizar.');
+    let feitos = 0;
+    for (const bruto of lista) {
+      const item = bruto;
+      const alvo = escolhidos.includes(normalizeId(item)) ? STATUS.DEVOLVIDO : STATUS.DEV_2TENT;
+      const acao = alvo === STATUS.DEVOLVIDO ? 'conferido_devolvido' : 'faltante';
+      const pacoteRef = col.pacotes().doc(normalizeId(item));
+      const eventoRef = col.historico().doc(jobId + '_' + normalizeId(item));
+      await db.runTransaction(async transaction => {
+        const [jobSnap, grupoSnap, pacoteSnap] = await Promise.all([transaction.get(jobRef), transaction.get(col.devolucoes().doc(devId)), transaction.get(pacoteRef)]);
+        const job = jobSnap.data();
+        if (job.processados.includes(item)) return;
+        const grupo = grupoSnap.exists ? grupoSnap.data() : null;
+        if (!grupo || grupo.tipo === 'ambulancia') throw new Error('Devolução não encontrada.');
+        if (grupo.status !== 'aberta') throw erroParcial('Devolução concluída por outra pessoa durante a conferência.', 'DEVOLUCAO_FECHADA', { devolucaoId: devId });
+        if ((grupo.revisao || 0) !== job.revisao) throw revisaoMudou();
+        if (!pacoteSnap.exists) throw new Error('Pacote não encontrado: ' + item);
+        const pacote = pacoteSnap.data();
+        verificarReserva(pacote, 'devolucao', devId);
+        if (pacote.devolucao_id && pacote.devolucao_id !== devId) throw new Error('Pacote associado a outra devolução.');
+        const processados = { processados: [...job.processados, item], ultimo_pacote: item };
+        if (pacote.devolucao_id === devId && !pacote.reserva_ativa && pacote.status !== STATUS.AGUARDANDO_DEV) {
+          if (pacote.status !== alvo) throw new Error('Pacote já conferido com outro resultado; atualize a conferência.');
+          if (pacote.ultima_conferencia) { transaction.set(jobRef, processados, { merge: true }); return; }
+        } else if (pacote.reserva_ativa && pacote.status !== STATUS.AGUARDANDO_DEV) throw new Error('Status do pacote reservado foi alterado; conferência interrompida.');
+        transaction.set(pacoteRef, { status: alvo, reserva_ativa: null, devolucao_id: devId, ultima_conferencia: jobId, atualizado_em: now() }, { merge: true });
+        transaction.set(eventoRef, { tipo: 'devolucao', id_pacote: item, status_anterior: pacote.status || null, status_novo: alvo, operador: uidOperador, operador_nome: operador ? operador.nome : null, data_hora: now(), detalhes: { devolucao_id: devId, conferencia_id: jobId, acao } });
+        transaction.set(jobRef, processados, { merge: true });
+      });
+      feitos++;
+      if (aoProgredir) aoProgredir(feitos, lista.length);
+    }
+    const faltantes = lista.filter(item => !escolhidos.includes(normalizeId(item)));
     await db.runTransaction(async transaction => {
-      const grupoSnap = await transaction.get(grupoRef), pacoteSnap = await transaction.get(pacoteRef);
-      if (!grupoSnap.exists || grupoSnap.data().tipo === 'ambulancia' || grupoSnap.data().status !== 'aberta') throw new Error('Devolução não está aberta.');
+      const [jobSnap, grupoSnap] = await Promise.all([transaction.get(jobRef), transaction.get(col.devolucoes().doc(devId))]);
       const grupo = grupoSnap.data();
-      if (!(grupo.pacotes || []).includes(pacoteId)) return;
-      if (!pacoteSnap.exists) throw new Error('Pacote não encontrado: ' + pacoteId);
-      const pacote = pacoteSnap.data();
-      verificarReserva(pacote, 'devolucao', id);
-      if (!pacote.reserva_ativa || pacote.status !== STATUS.AGUARDANDO_DEV) throw new Error('Não é possível remover pacote legado ou com status alterado sem conhecer o status anterior.');
-      const anterior = pacote.reserva_ativa.status_anterior || null;
-      transaction.set(grupoRef, { pacotes: grupo.pacotes.filter(item => item !== pacoteId) }, { merge: true });
-      transaction.set(pacoteRef, { status: anterior, reserva_ativa: null, devolucao_id: null, atualizado_em: now() }, { merge: true });
-      transaction.set(eventoRef, { tipo: 'devolucao', id_pacote: pacoteId, status_anterior: pacote.status, status_novo: anterior, operador: operador ? operador.uid : null, operador_nome: operador ? operador.nome : null, data_hora: now(), detalhes: { acao: 'removido_devolucao', devolucao_id: id } });
+      if (grupo.status !== 'aberta') throw erroParcial('Devolução concluída por outra pessoa durante a conferência.', 'DEVOLUCAO_FECHADA', { devolucaoId: devId });
+      if ((grupo.revisao || 0) !== jobSnap.data().revisao) throw revisaoMudou();
+      transaction.set(col.devolucoes().doc(devId), { status: faltantes.length ? 'conferida_com_faltantes' : 'conferida', conferida_em: now(), operador_conferencia: uidOperador, pacotes_conferidos: escolhidos, pacotes_faltantes: faltantes, conferencia_id: jobId }, { merge: true });
+      transaction.set(jobRef, { status: 'concluida' }, { merge: true });
     });
+    return { conferencia_id: jobId, conferidos: escolhidos, faltantes };
   }
 
   async function getDevolucao(id) {
@@ -483,9 +664,7 @@
     if (!nome || !motorista || !/^\d{4}-\d{2}-\d{2}$/.test(dataSaida) || !ids.length || ids.some(id => !id)) throw new Error('Informe nome, motorista, data de saída e ao menos um pacote.');
     if (new Set(ids).size !== ids.length) throw new Error('Há pacote duplicado na Ambulância.');
     if (ids.length > 124 || new TextEncoder().encode(JSON.stringify(data)).length > 700000) throw new Error('Ambulância excede o limite seguro de 124 pacotes por operação ou o tamanho seguro do documento.');
-    const devolucoes = await listDevolucoes('aberta');
-    const conflito = devolucoes.find(dev => (dev.pacotes || []).some(id => ids.includes(normalizeId(id))));
-    if (conflito) throw new Error('Há pacote em devolução aberta: ' + conflito.id);
+    await verificarDevolucaoLegada(ids, null);
     const ref = col.devolucoes().doc(data.id || uid('AMB-'));
     const referencias = ids.map(id => col.pacotes().doc(id));
     const eventos = ids.map(() => col.historico().doc());
@@ -540,7 +719,7 @@
     if (inicial.data().status !== 'finalizando') throw new Error('Confirme a conferência antes de finalizar.');
     for (const item of inicial.data().itens) {
       const pacoteRef = col.pacotes().doc(item.id);
-      const eventoRef = col.historico().doc();
+      const eventoRef = col.historico().doc('amb_' + id + '_' + item.id);
       await db.runTransaction(async transaction => {
         const grupoSnap = await transaction.get(ref);
         const grupo = grupoSnap.data();
@@ -691,7 +870,7 @@
     STATUS, col,
     getPacote, getPacotes, listPacotes, upsertPacote, importarPacote, deletePacote, deletePacotesByIds, clearCollection, setStatus, registrarFisico, registrarTentativa,
     addHistorico, operadoresRegistroFisico, historicoPacote, listHistorico, deleteHistorico, deleteHistoricoByIds,
-    createDevolucao, adicionarPacotesDevolucao, removerPacoteDevolucao, getDevolucao, listDevolucoes, updateDevolucao, deleteDevolucao,
+    createDevolucao, adicionarPacotesDevolucao, removerPacoteDevolucao, removerPacotesDevolucao, conferirDevolucao, gruposAbertosPorPacote, TAM_LOTE, getDevolucao, listDevolucoes, updateDevolucao, deleteDevolucao,
     listAmbulancias, criarAmbulancia, congelarAmbulancia, finalizarAmbulancia,
     getUsuario, listUsuarios, updateUsuario, ensureUsuario, addComprovante, listComprovantes, novoIdComprovante
   };

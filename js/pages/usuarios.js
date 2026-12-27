@@ -54,7 +54,7 @@
       tr.innerHTML = `
         <td>${escapeHtml(u.nome || '—')}</td>
         <td class="small muted">${escapeHtml(u.email || '—')}</td>
-        <td><span class="badge ${u.perfil === 'supervisor' ? 'st-resolvido' : 'st-em-rota'}">${escapeHtml(u.perfil || 'operador')}</span></td>
+        <td><span class="badge ${u.perfil === 'supervisor' ? 'st-resolvido' : 'st-em-rota'}">${escapeHtml(u.perfil || 'Desconhecido')}</span></td>
         <td>${ativo ? '<span class="badge st-entregue">Ativo</span>' : '<span class="badge st-2tent">Inativo</span>'}</td>
         <td class="row-actions"></td>`;
 
@@ -76,6 +76,7 @@
         btnToggle.addEventListener('click', async () => {
           const acao = ativo ? 'desativar' : 'ativar';
           if (!await confirmDialog(`Deseja ${acao} o usuário "${u.nome || u.email}"?`, { title: 'Confirmar', danger: ativo })) return;
+          if (!Auth.isSupervisor()) return;
           try {
             await DB.updateUsuario(u.uid, { ativo: !ativo });
             toast(`Usuário ${ativo ? 'desativado' : 'ativado'}.`, 'ok');
@@ -93,6 +94,7 @@
   }
 
   function openEdit(container, u) {
+    if (!Auth.isSupervisor()) return;
     const wrap = el('div');
     wrap.innerHTML = `
       <label>Nome
@@ -100,7 +102,9 @@
       </label>
       <label>Perfil
         <select id="usr-perfil">
+          ${!['operador', 'supervisor', 'leitor'].includes(u.perfil) ? '<option value="" selected disabled>Selecione um perfil</option>' : ''}
           <option value="operador" ${u.perfil === 'operador' ? 'selected' : ''}>Operador</option>
+          <option value="leitor" ${u.perfil === 'leitor' ? 'selected' : ''}>Leitor</option>
           <option value="supervisor" ${u.perfil === 'supervisor' ? 'selected' : ''}>Supervisor</option>
         </select>
       </label>
@@ -119,6 +123,11 @@
             const perfil = wrap.querySelector('#usr-perfil').value;
             const errEl = wrap.querySelector('#usr-edit-error');
             errEl.hidden = true;
+            if (!Auth.isSupervisor() || !['operador', 'supervisor', 'leitor'].includes(perfil)) {
+              errEl.hidden = false;
+              errEl.textContent = 'Não é permitido alterar este perfil.';
+              return false;
+            }
             if (nome.length < 2) {
               errEl.hidden = false;
               errEl.textContent = 'Digite um nome válido (mínimo 2 caracteres).';

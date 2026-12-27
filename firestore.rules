@@ -13,11 +13,230 @@ service cloud.firestore {
     function ativo() {
       return signed()
         && exists(/databases/$(database)/documents/usuarios/$(request.auth.uid))
-        && meuDoc().data.ativo == true;
+        && meuDoc().data.ativo == true
+        && meuDoc().data.perfil in ['supervisor', 'operador'];
+    }
+    function leitor() {
+      return signed()
+        && exists(/databases/$(database)/documents/usuarios/$(request.auth.uid))
+        && meuDoc().data.ativo == true
+        && meuDoc().data.perfil == 'leitor';
     }
     // Supervisor ativo
     function sup() {
       return ativo() && meuDoc().data.perfil == 'supervisor';
+    }
+
+    function conferente() {
+      return ativo() || leitor();
+    }
+
+    // ---------- Acesso a documentos (estado atual e estado após a gravação) ----------
+    function grupo(id) { return get(/databases/$(database)/documents/devolucoes/$(id)).data; }
+    function grupoDepois(id) { return getAfter(/databases/$(database)/documents/devolucoes/$(id)).data; }
+    function pacote(id) { return get(/databases/$(database)/documents/pacotes/$(id)).data; }
+    function pacoteDepois(id) { return getAfter(/databases/$(database)/documents/pacotes/$(id)).data; }
+    function indice(id) { return get(/databases/$(database)/documents/indice/$(id)).data; }
+    function indiceDepois(id) { return getAfter(/databases/$(database)/documents/indice/$(id)).data; }
+    function conferencia(id) { return get(/databases/$(database)/documents/conferencias/$(id)).data; }
+    function conferenciaDepois(id) { return getAfter(/databases/$(database)/documents/conferencias/$(id)).data; }
+    function eventoDepois(id) { return getAfter(/databases/$(database)/documents/historico/$(id)).data; }
+    function eventoAntes(id) { return get(/databases/$(database)/documents/historico/$(id)).data; }
+    function grupoFechado(id) {
+      return !exists(/databases/$(database)/documents/devolucoes/$(id))
+        || get(/databases/$(database)/documents/devolucoes/$(id)).data.status != 'aberta';
+    }
+
+    // ---------- Composição das devoluções: lotes de até 20 pacotes ----------
+    // Cada gravação de composição altera, no mesmo lote/transação: o grupo (pacotes, revisao,
+    // ultimo_lote, tipo_alteracao), o índice de cada pacote do lote e o contador controle_indice/estado.
+    // Os acessos a documentos por gravação são limitados pelo Firestore; por isso o lote tem no máximo 20 itens.
+    function ia(g, p) { return getAfter(/databases/$(database)/documents/indice/$(p)).data.grupos.hasAny([g]); }
+    function ir(g, p) { return !getAfter(/databases/$(database)/documents/indice/$(p)).data.grupos.hasAny([g]); }
+    function la0(g, l) { return ia(g, l[0]) && (l.size() <= 1 || ia(g, l[1])) && (l.size() <= 2 || ia(g, l[2])) && (l.size() <= 3 || ia(g, l[3])) && (l.size() <= 4 || ia(g, l[4])); }
+    function la1(g, l) { return ia(g, l[5]) && (l.size() <= 6 || ia(g, l[6])) && (l.size() <= 7 || ia(g, l[7])) && (l.size() <= 8 || ia(g, l[8])) && (l.size() <= 9 || ia(g, l[9])); }
+    function la2(g, l) { return ia(g, l[10]) && (l.size() <= 11 || ia(g, l[11])) && (l.size() <= 12 || ia(g, l[12])) && (l.size() <= 13 || ia(g, l[13])) && (l.size() <= 14 || ia(g, l[14])); }
+    function la3(g, l) { return ia(g, l[15]) && (l.size() <= 16 || ia(g, l[16])) && (l.size() <= 17 || ia(g, l[17])) && (l.size() <= 18 || ia(g, l[18])) && (l.size() <= 19 || ia(g, l[19])); }
+    function lote_a(g, l) { return l.size() > 0 && l.size() <= 20 && la0(g, l) && (l.size() <= 5 || la1(g, l)) && (l.size() <= 10 || la2(g, l)) && (l.size() <= 15 || la3(g, l)); }
+    function lr0(g, l) { return ir(g, l[0]) && (l.size() <= 1 || ir(g, l[1])) && (l.size() <= 2 || ir(g, l[2])) && (l.size() <= 3 || ir(g, l[3])) && (l.size() <= 4 || ir(g, l[4])); }
+    function lr1(g, l) { return ir(g, l[5]) && (l.size() <= 6 || ir(g, l[6])) && (l.size() <= 7 || ir(g, l[7])) && (l.size() <= 8 || ir(g, l[8])) && (l.size() <= 9 || ir(g, l[9])); }
+    function lr2(g, l) { return ir(g, l[10]) && (l.size() <= 11 || ir(g, l[11])) && (l.size() <= 12 || ir(g, l[12])) && (l.size() <= 13 || ir(g, l[13])) && (l.size() <= 14 || ir(g, l[14])); }
+    function lr3(g, l) { return ir(g, l[15]) && (l.size() <= 16 || ir(g, l[16])) && (l.size() <= 17 || ir(g, l[17])) && (l.size() <= 18 || ir(g, l[18])) && (l.size() <= 19 || ir(g, l[19])); }
+    function lote_r(g, l) { return l.size() > 0 && l.size() <= 20 && lr0(g, l) && (l.size() <= 5 || lr1(g, l)) && (l.size() <= 10 || lr2(g, l)) && (l.size() <= 15 || lr3(g, l)); }
+    function loteValido(g, l, t) { return l is list && (t == 'adicionar' ? lote_a(g, l) : lote_r(g, l)); }
+    function controleAvancou() {
+      return getAfter(/databases/$(database)/documents/controle_indice/estado).data.revisao
+        == get(/databases/$(database)/documents/controle_indice/estado).data.revisao + 1;
+    }
+    function criaDevolucao(id) {
+      let n = request.resource.data;
+      return n.keys().hasOnly(['id', 'status', 'criada_em', 'conferida_em', 'operador_criacao', 'operador_conferencia', 'pacotes', 'pacotes_conferidos', 'pacotes_faltantes', 'revisao', 'ultimo_lote', 'tipo_alteracao'])
+        && n.status == 'aberta' && n.revisao == 1 && n.tipo_alteracao == 'adicionar'
+        && n.pacotes == n.ultimo_lote && n.pacotes.toSet().size() == n.pacotes.size() && n.pacotes_conferidos == [] && n.pacotes_faltantes == []
+        && loteValido(id, n.ultimo_lote, 'adicionar') && controleAvancou();
+    }
+    function editaComposicao(id) {
+      let n = request.resource.data;
+      let v = resource.data;
+      let q = v.pacotes.size();
+      return v.status == 'aberta' && n.status == 'aberta'
+        && n.diff(v).affectedKeys().hasOnly(['pacotes', 'revisao', 'ultimo_lote', 'tipo_alteracao'])
+        && n.revisao == v.get('revisao', 0) + 1 && n.pacotes.size() <= 500
+        && ((n.tipo_alteracao == 'adicionar' && n.pacotes.size() == q + n.ultimo_lote.size()
+              && n.pacotes[0:q] == v.pacotes && n.pacotes[q:n.pacotes.size()] == n.ultimo_lote
+              && n.pacotes.toSet().size() == n.pacotes.size())
+          || (n.tipo_alteracao == 'remover' && n.pacotes.size() + n.ultimo_lote.size() == q
+              && v.pacotes.toSet().difference(n.pacotes.toSet()) == n.ultimo_lote.toSet()
+              && n.pacotes.toSet().difference(v.pacotes.toSet()).size() == 0))
+        && loteValido(id, n.ultimo_lote, n.tipo_alteracao) && controleAvancou();
+    }
+    function atualizaSemComposicao() {
+      let n = request.resource.data;
+      let v = resource.data;
+      return n.pacotes == v.pacotes
+        && n.diff(v).affectedKeys().hasOnly(['status', 'conferida_em', 'operador_conferencia', 'pacotes_conferidos', 'pacotes_faltantes', 'conferencia_id'])
+        && (v.status == 'aberta' || n.status == v.status);
+    }
+    function criaAmbulancia() {
+      let n = request.resource.data;
+      return n.keys().hasOnly(['tipo', 'exclusao_restrita', 'nome', 'motorista', 'data_saida', 'status', 'itens', 'roteirizacao', 'criada_em', 'operador_criacao', 'operador_criacao_nome'])
+        && n.tipo == 'ambulancia' && n.exclusao_restrita == true && n.status == 'aguardando_retirada' && n.itens is list;
+    }
+
+    // ---------- Conferência (Leitor, Operador e Supervisor usam o mesmo caminho) ----------
+    // O progresso fica em conferencias/{id}. Cada pacote é gravado junto com o evento de histórico e o
+    // progresso; a devolução só fecha quando todos os pacotes da revisão observada foram processados.
+    function opDev(jobId, p) {
+      let antes = conferencia(jobId);
+      let depois = conferenciaDepois(jobId);
+      let g = grupo(antes.grupo);
+      let velho = pacote(p);
+      let novo = pacoteDepois(p);
+      let ev = eventoDepois(jobId + '_' + p);
+      let conferido = antes.conferidos.hasAny([p]);
+      let alvo = conferido ? 'Pacote Devolvido' : 'Aguardando Devolução 2ª Tentativa';
+      return antes.operador == request.auth.uid && antes.status == 'processando'
+        && g.get('tipo', null) == null && g.status == 'aberta' && g.get('revisao', 0) == antes.revisao && g.pacotes == antes.pacotes
+        && antes.pacotes.hasAny([p]) && indice(p).grupos.hasAny([antes.grupo])
+        && velho.get('devolucao_id', null) in [null, antes.grupo]
+        && (velho.get('reserva_ativa', null) == null
+            || (velho.reserva_ativa.tipo == 'devolucao' && velho.reserva_ativa.id == antes.grupo && velho.status == 'Pacote Aguardando Devolução'))
+        && (velho.get('devolucao_id', null) != antes.grupo || velho.get('reserva_ativa', null) != null
+            || velho.status == 'Pacote Aguardando Devolução' || velho.status == alvo)
+        && !antes.processados.hasAny([p])
+        && depois.diff(antes).affectedKeys().hasOnly(['processados', 'ultimo_pacote'])
+        && depois.ultimo_pacote == p && depois.processados.size() == antes.processados.size() + 1
+        && depois.processados.toSet().difference(antes.processados.toSet()) == [p].toSet()
+        && antes.processados.toSet().difference(depois.processados.toSet()).size() == 0
+        && novo.diff(velho).affectedKeys().hasOnly(['status', 'reserva_ativa', 'devolucao_id', 'atualizado_em', 'ultima_conferencia'])
+        && novo.status == alvo && novo.get('reserva_ativa', null) == null && novo.devolucao_id == antes.grupo
+        && novo.atualizado_em == request.time && novo.ultima_conferencia == jobId
+        && ev.keys().hasOnly(['tipo', 'id_pacote', 'status_anterior', 'status_novo', 'operador', 'operador_nome', 'data_hora', 'detalhes'])
+        && ev.tipo == 'devolucao' && ev.id_pacote == p && ev.status_anterior == velho.get('status', null)
+        && ev.status_novo == alvo && ev.operador == request.auth.uid && ev.data_hora == request.time
+        && ev.detalhes == {'devolucao_id': antes.grupo, 'conferencia_id': jobId, 'acao': conferido ? 'conferido_devolvido' : 'faltante'};
+    }
+    function reusoDev(jobId, p) {
+      let antes = conferencia(jobId);
+      let depois = conferenciaDepois(jobId);
+      let g = grupo(antes.grupo);
+      let pac = pacote(p);
+      let anterior = eventoAntes(pac.ultima_conferencia + '_' + p);
+      let alvo = antes.conferidos.hasAny([p]) ? 'Pacote Devolvido' : 'Aguardando Devolução 2ª Tentativa';
+      return antes.operador == request.auth.uid && antes.status == 'processando'
+        && g.get('tipo', null) == null && g.status == 'aberta' && g.get('revisao', 0) == antes.revisao && g.pacotes == antes.pacotes
+        && antes.pacotes.hasAny([p]) && indice(p).grupos.hasAny([antes.grupo])
+        && pac.devolucao_id == antes.grupo && pac.get('reserva_ativa', null) == null && pac.status == alvo
+        && anterior.tipo == 'devolucao' && anterior.id_pacote == p && anterior.status_novo == alvo
+        && anterior.detalhes.devolucao_id == antes.grupo && anterior.detalhes.conferencia_id == pac.ultima_conferencia
+        && !antes.processados.hasAny([p])
+        && depois.diff(antes).affectedKeys().hasOnly(['processados', 'ultimo_pacote']) && depois.ultimo_pacote == p
+        && depois.processados.size() == antes.processados.size() + 1
+        && depois.processados.toSet().difference(antes.processados.toSet()) == [p].toSet()
+        && antes.processados.toSet().difference(depois.processados.toSet()).size() == 0;
+    }
+    function fechaDevolucao(id) {
+      let n = request.resource.data;
+      let v = resource.data;
+      let j = conferencia(n.conferencia_id);
+      return v.get('tipo', null) == null && v.status == 'aberta'
+        && n.diff(v).affectedKeys().hasOnly(['status', 'conferencia_id', 'pacotes_conferidos', 'pacotes_faltantes', 'conferida_em', 'operador_conferencia'])
+        && n.conferencia_id is string
+        && j.grupo == id && j.operador == request.auth.uid && j.status == 'processando'
+        && j.revisao == v.get('revisao', 0) && j.pacotes == v.pacotes
+        && j.processados.toSet() == v.pacotes.toSet()
+        && n.pacotes_conferidos == j.conferidos
+        && n.pacotes_faltantes.toSet() == v.pacotes.toSet().difference(n.pacotes_conferidos.toSet())
+        && n.status == (n.pacotes_faltantes.size() == 0 ? 'conferida' : 'conferida_com_faltantes')
+        && n.conferida_em == request.time && n.operador_conferencia == request.auth.uid
+        && conferenciaDepois(n.conferencia_id).status == 'concluida';
+    }
+
+    // ---------- Ambulância: composição (itens) imutável após a criação; a conferência só avança estados ----------
+    function congelaAmbulancia() {
+      let n = request.resource.data;
+      let v = resource.data;
+      return v.get('tipo', null) == 'ambulancia' && v.status == 'aguardando_retirada' && n.status == 'finalizando'
+        && n.diff(v).affectedKeys().hasOnly(['status', 'pacotes_conferidos', 'pacotes_faltantes', 'processados', 'operador_conferencia', 'operador_conferencia_nome', 'conferencia_iniciada_em'])
+        && n.keys().hasAll(['pacotes_conferidos', 'pacotes_faltantes', 'processados', 'operador_conferencia', 'conferencia_iniciada_em'])
+        && n.processados == [] && n.operador_conferencia == request.auth.uid
+        && (n.get('operador_conferencia_nome', null) == null || n.operador_conferencia_nome is string)
+        && n.conferencia_iniciada_em == request.time
+        && n.pacotes_conferidos is list && n.pacotes_faltantes is list
+        && n.pacotes_conferidos.toSet().size() == n.pacotes_conferidos.size()
+        && n.pacotes_faltantes.toSet().size() == n.pacotes_faltantes.size()
+        && n.pacotes_conferidos.toSet().intersection(n.pacotes_faltantes.toSet()).size() == 0
+        && n.pacotes_conferidos.size() + n.pacotes_faltantes.size() == v.itens.size();
+    }
+    function opAmb(ambId, p) {
+      let antes = grupo(ambId);
+      let depois = grupoDepois(ambId);
+      let velho = pacote(p);
+      let novo = pacoteDepois(p);
+      let ev = eventoDepois('amb_' + ambId + '_' + p);
+      let conferido = antes.pacotes_conferidos.hasAny([p]);
+      let anterior = velho.reserva_ativa.status_anterior;
+      let expedido = novo.status in ['Ambulância - Com driver 2ª Tentativa', 'Ambulância - Com driver 3ª Tentativa', 'Ambulância - Com driver — Mais de 3 tentativas'];
+      return antes.get('tipo', null) == 'ambulancia' && antes.status == 'finalizando'
+        && velho.get('reserva_ativa', null) != null && velho.reserva_ativa.tipo == 'ambulancia' && velho.reserva_ativa.id == ambId
+        && velho.status == 'Ambulância aguardando retirada'
+        && antes.itens.hasAny([{'id': p, 'status_anterior': anterior}])
+        && !antes.processados.hasAny([p])
+        && depois.diff(antes).affectedKeys().hasOnly(['processados'])
+        && depois.processados.size() == antes.processados.size() + 1
+        && depois.processados.toSet().difference(antes.processados.toSet()) == [p].toSet()
+        && antes.processados.toSet().difference(depois.processados.toSet()).size() == 0
+        && novo.get('reserva_ativa', null) == null
+        && ((conferido && expedido
+              && novo.diff(velho).affectedKeys().hasOnly(['status', 'reserva_ativa', 'motorista', 'data_rota', 'tentativa_numero', 'ultima_tentativa_em', 'ultima_tentativa_operador', 'ultima_tentativa_operador_nome', 'pacote_faltante', 'atualizado_em', 'segunda_tentativa_em', 'segunda_tentativa_operador', 'segunda_tentativa_operador_nome', 'terceira_tentativa_em', 'terceira_tentativa_operador', 'terceira_tentativa_operador_nome'])
+              && novo.motorista == antes.motorista && novo.data_rota == antes.data_saida
+              && novo.tentativa_numero is int && novo.tentativa_numero >= 2
+              && novo.ultima_tentativa_em == request.time && novo.atualizado_em == request.time
+              && novo.ultima_tentativa_operador == antes.operador_conferencia
+              && novo.get('ultima_tentativa_operador_nome', null) == antes.get('operador_conferencia_nome', null)
+              && novo.pacote_faltante == false
+              && ev.detalhes.acao == 'expedicao')
+          || (!conferido && novo.status == anterior
+              && novo.diff(velho).affectedKeys().hasOnly(['status', 'reserva_ativa', 'pacote_faltante', 'pacote_faltante_em', 'pacote_faltante_ambulancia_id', 'atualizado_em'])
+              && novo.pacote_faltante == true && novo.pacote_faltante_em == request.time
+              && novo.pacote_faltante_ambulancia_id == ambId && novo.atualizado_em == request.time
+              && ev.detalhes.acao == 'faltante'))
+        && ev.keys().hasOnly(['tipo', 'id_pacote', 'status_anterior', 'status_novo', 'operador', 'operador_nome', 'data_hora', 'detalhes'])
+        && ev.tipo == 'ambulancia' && ev.id_pacote == p && ev.status_anterior == velho.status && ev.status_novo == novo.get('status', null)
+        && ev.operador == antes.operador_conferencia && ev.data_hora == request.time
+        && ev.detalhes.ambulancia_id == ambId;
+    }
+    function processaAmbulancia(id) {
+      let l = request.resource.data.processados;
+      return resource.data.get('tipo', null) == 'ambulancia' && resource.data.status == 'finalizando'
+        && l is list && l.size() > 0 && opAmb(id, l[l.size() - 1]);
+    }
+    function expedeAmbulancia() {
+      let n = request.resource.data;
+      let v = resource.data;
+      return v.get('tipo', null) == 'ambulancia' && v.status == 'finalizando' && n.status == 'expedida'
+        && n.diff(v).affectedKeys().hasOnly(['status', 'expedida_em'])
+        && v.processados.size() == v.itens.size() && n.expedida_em == request.time;
     }
 
     // usuarios:
@@ -44,29 +263,130 @@ service cloud.firestore {
       allow delete: if sup();
     }
 
-    // pacotes: operador e supervisor ativos leem/escrevem; só supervisor apaga (RN-12)
+    function grupoMudaAgora(g) {
+      return existsAfter(/databases/$(database)/documents/devolucoes/$(g))
+        && (!exists(/databases/$(database)/documents/devolucoes/$(g))
+            || getAfter(/databases/$(database)/documents/devolucoes/$(g)).data.revisao == get(/databases/$(database)/documents/devolucoes/$(g)).data.get('revisao', 0) + 1);
+    }
+
+    // pacotes: operador e supervisor ativos leem/escrevem; só supervisor apaga (RN-12).
+    // O Leitor só altera um pacote junto com a conferência que o autoriza (progresso da conferência
+    // de Devolução ou conferência de Ambulância em andamento) e o evento de histórico correspondente.
     match /pacotes/{id} {
-      allow read, create, update: if ativo();
+      allow read: if ativo() || leitor();
+      allow create: if ativo();
+      allow update: if ativo()
+        || (leitor() && request.resource.data.get('ultima_conferencia', null) is string
+            && opDev(request.resource.data.ultima_conferencia, id))
+        || (leitor() && resource.data.get('reserva_ativa', null) != null
+            && resource.data.reserva_ativa.tipo == 'ambulancia'
+            && opAmb(resource.data.reserva_ativa.id, id));
       allow delete: if sup();
     }
 
-    // devolucoes (inclui Ambulâncias): idem. Ambulâncias com exclusao_restrita=true
-    // também só podem ser apagadas por supervisor (delete já é só supervisor).
+    // devolucoes (inclui Ambulâncias).
+    //  - Devolução: a composição (pacotes) só muda em lotes de até 20 itens, junto com o índice e o
+    //    contador de controle; Operador e Supervisor não reabrem devolução concluída.
+    //  - Ambulância: a composição (itens) é imutável depois de criada.
+    //  - Leitor: só grava a conferência (fechar a Devolução com um progresso concluído; congelar,
+    //    processar e expedir a Ambulância). Nunca cria listas nem altera a composição.
     match /devolucoes/{id} {
-      allow read, create, update: if ativo();
+      allow read: if ativo() || leitor();
+      allow create: if ativo() && (criaAmbulancia() || criaDevolucao(id));
+      allow update: if ativo() && resource.data.get('tipo', null) == 'ambulancia'
+        && request.resource.data.get('tipo', null) == 'ambulancia'
+        && request.resource.data.itens == resource.data.itens;
+      allow update: if ativo() && resource.data.get('tipo', null) == null
+        && request.resource.data.get('tipo', null) == null
+        && (atualizaSemComposicao() || editaComposicao(id));
+      allow update: if leitor() && (fechaDevolucao(id) || congelaAmbulancia() || processaAmbulancia(id) || expedeAmbulancia());
+      allow delete: if sup();
+    }
+
+    // indice/{pacote}: devoluções abertas que contêm o pacote. Só muda junto com a composição do grupo
+    // indicado em grupo_alterado, no mesmo lote. Entradas de grupos já concluídos ou apagados são
+    // tratadas como obsoletas e substituídas na próxima inclusão.
+    match /indice/{id} {
+      allow read: if ativo() || leitor();
+      allow create: if ativo() && request.resource.data.keys().hasOnly(['grupos', 'grupo_alterado'])
+        && request.resource.data.grupo_alterado is string && grupoMudaAgora(request.resource.data.grupo_alterado)
+        && getAfter(/databases/$(database)/documents/devolucoes/$(request.resource.data.grupo_alterado)).data.ultimo_lote.hasAny([id])
+        && getAfter(/databases/$(database)/documents/devolucoes/$(request.resource.data.grupo_alterado)).data.tipo_alteracao == 'adicionar'
+        && request.resource.data.grupos == [request.resource.data.grupo_alterado];
+      allow update: if ativo() && request.resource.data.keys().hasOnly(['grupos', 'grupo_alterado'])
+        && request.resource.data.grupo_alterado is string && grupoMudaAgora(request.resource.data.grupo_alterado)
+        && request.resource.data.grupos is list
+        && request.resource.data.grupos.toSet().size() == request.resource.data.grupos.size()
+        && getAfter(/databases/$(database)/documents/devolucoes/$(request.resource.data.grupo_alterado)).data.ultimo_lote.hasAny([id])
+        && ((getAfter(/databases/$(database)/documents/devolucoes/$(request.resource.data.grupo_alterado)).data.tipo_alteracao == 'adicionar'
+              && request.resource.data.grupos == [request.resource.data.grupo_alterado]
+              && !resource.data.grupos.hasAny([request.resource.data.grupo_alterado])
+              && (resource.data.grupos.size() == 0
+                  || (resource.data.grupos.size() == 1 && grupoFechado(resource.data.grupos[0]))))
+          || (getAfter(/databases/$(database)/documents/devolucoes/$(request.resource.data.grupo_alterado)).data.tipo_alteracao == 'remover'
+              && resource.data.grupos.hasAny([request.resource.data.grupo_alterado])
+              && request.resource.data.grupos.toSet() == resource.data.grupos.toSet().difference([request.resource.data.grupo_alterado].toSet())));
+      allow delete: if sup();
+    }
+
+    // controle_indice/estado: contador atualizado por toda gravação de composição (criado pela inicialização).
+    match /controle_indice/{id} {
+      allow read: if ativo();
+      allow update: if ativo() && id == 'estado' && request.resource.data.keys().hasOnly(['revisao'])
+        && request.resource.data.revisao is int && request.resource.data.revisao == resource.data.revisao + 1;
+    }
+
+    // conferencias/{id}: progresso da conferência de uma Devolução (um documento por tentativa).
+    match /conferencias/{id} {
+      allow read: if conferente();
+      allow create: if conferente()
+        && request.resource.data.keys().hasOnly(['grupo', 'operador', 'status', 'revisao', 'pacotes', 'conferidos', 'processados', 'ultimo_pacote'])
+        && request.resource.data.operador == request.auth.uid && request.resource.data.status == 'processando'
+        && grupo(request.resource.data.grupo).get('tipo', null) == null
+        && grupo(request.resource.data.grupo).status == 'aberta'
+        && request.resource.data.revisao == grupo(request.resource.data.grupo).get('revisao', 0)
+        && request.resource.data.pacotes == grupo(request.resource.data.grupo).pacotes
+        && request.resource.data.pacotes.size() == request.resource.data.pacotes.toSet().size()
+        && request.resource.data.conferidos.size() == request.resource.data.conferidos.toSet().size()
+        && request.resource.data.pacotes.toSet().hasAll(request.resource.data.conferidos)
+        && request.resource.data.processados == [] && request.resource.data.ultimo_pacote == '';
+      allow update: if conferente() && resource.data.operador == request.auth.uid
+        && ((request.resource.data.get('ultimo_pacote', null) is string
+              && (opDev(id, request.resource.data.ultimo_pacote) || reusoDev(id, request.resource.data.ultimo_pacote)))
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+              && request.resource.data.status == 'concluida' && resource.data.status == 'processando'
+              && grupoDepois(resource.data.grupo).conferencia_id == id
+              && grupoDepois(resource.data.grupo).status in ['conferida', 'conferida_com_faltantes']));
       allow delete: if sup();
     }
 
     // historico: trilha de auditoria. Quem está ativo cria e lê; ninguém altera; só supervisor apaga (lixeira, exclusão selecionada e Limpeza total).
+    // O Leitor só cria o evento de um pacote conferido no mesmo lote que o autoriza.
     match /historico/{id} {
-      allow read, create: if ativo();
+      allow read: if ativo() || leitor();
+      allow create: if ativo()
+        || (leitor() && request.resource.data.get('detalhes', {}).get('conferencia_id', null) is string
+            && id == request.resource.data.detalhes.conferencia_id + '_' + request.resource.data.id_pacote
+            && opDev(request.resource.data.detalhes.conferencia_id, request.resource.data.id_pacote))
+        || (leitor() && request.resource.data.get('detalhes', {}).get('ambulancia_id', null) is string
+            && id == 'amb_' + request.resource.data.detalhes.ambulancia_id + '_' + request.resource.data.id_pacote
+            && opAmb(request.resource.data.detalhes.ambulancia_id, request.resource.data.id_pacote));
       allow update: if false;
       allow delete: if sup();
     }
 
-    // comprovantes: criados uma única vez (sem update); só supervisor apaga
+    // comprovantes: criados uma única vez (sem update); só supervisor apaga.
+    // O Leitor só emite o comprovante de uma Devolução já conferida, com os pacotes conferidos dela.
     match /comprovantes/{id} {
-      allow read, create: if ativo();
+      allow read: if ativo();
+      allow create: if ativo()
+        || (leitor() && request.resource.data.keys().hasOnly(['id', 'emitido_em', 'tipo', 'pacotes', 'operador', 'devolucao_id'])
+            && request.resource.data.id == id && request.resource.data.tipo == 'devolucao'
+            && request.resource.data.operador == request.auth.uid && request.resource.data.emitido_em == request.time
+            && request.resource.data.devolucao_id is string
+            && grupo(request.resource.data.devolucao_id).get('tipo', null) == null
+            && grupo(request.resource.data.devolucao_id).status in ['conferida', 'conferida_com_faltantes']
+            && request.resource.data.pacotes == grupo(request.resource.data.devolucao_id).pacotes_conferidos);
       allow delete: if sup();
     }
 

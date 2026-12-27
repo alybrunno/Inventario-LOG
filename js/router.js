@@ -13,10 +13,11 @@
   let navigation = 0;
 
   async function navigate(name) {
-    if (!window.Auth || !Auth.current()) return;
+    if (!window.Auth || !Auth.current() || Auth.current().ativo !== true || !['supervisor', 'operador', 'leitor'].includes(Auth.current().perfil)) return;
     const raw = String(name || 'dashboard').replace(/^#/, '');
     const parts = raw.split('?');
     name = routes[parts[0]] ? parts[0] : 'dashboard';
+    if (Auth.isLeitor() && !['dashboard', 'pacote', 'devolucoes', 'ambulancia'].includes(name)) name = 'dashboard';
     const route = name === parts[0] ? raw : name;
     const params = new URLSearchParams(parts.slice(1).join('?'));
     const hadRoute = currentRoute !== null;

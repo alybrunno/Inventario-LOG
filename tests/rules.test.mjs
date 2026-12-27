@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import firebase from 'firebase/compat/app';
 import 'firebase/compat/firestore';
@@ -21,7 +22,9 @@ const USUARIOS = {
   sup: { uid: 'sup', nome: 'Supervisor Teste', email: 'sup@teste.local', perfil: 'supervisor', ativo: true },
   op: { uid: 'op', nome: 'Operador Teste', email: 'op@teste.local', perfil: 'operador', ativo: true },
   off: { uid: 'off', nome: 'Desativado', email: 'off@teste.local', perfil: 'operador', ativo: false },
-  offsup: { uid: 'offsup', nome: 'Supervisor Desativado', email: 'offsup@teste.local', perfil: 'supervisor', ativo: false }
+  offsup: { uid: 'offsup', nome: 'Supervisor Desativado', email: 'offsup@teste.local', perfil: 'supervisor', ativo: false },
+  desconhecido: { uid: 'desconhecido', nome: 'Perfil Desconhecido', email: 'desconhecido@teste.local', perfil: 'desconhecido', ativo: true },
+  leitor: { uid: 'leitor', nome: 'Leitor Teste', email: 'leitor@teste.local', perfil: 'leitor', ativo: true }
 };
 
 function carregarApp(uid, email) {
@@ -64,6 +67,7 @@ before(async () => {
   await env.withSecurityRulesDisabled(async ctx => {
     const db = ctx.firestore();
     for (const u of Object.values(USUARIOS)) await db.doc('usuarios/' + u.uid).set(u);
+    await db.doc('controle_indice/estado').set({ revisao: 0 });
     await db.doc('pacotes/SEED1').set({ status: 'Pacote No Piso', motorista: 'M', cidade: 'Teste', bipado_fisicamente: true, tentativa_numero: 1 });
     await db.doc('pacotes/SEED2').set({ status: 'Em Rota', motorista: 'M', cidade: 'Teste' });
     await db.doc('pacotes/SEED_DEL').set({ status: 'Em Rota' });
@@ -157,6 +161,32 @@ describe('2. Escalonamento de privilégio em usuarios', () => {
 });
 
 describe('3. Usuário desativado (ativo:false) e conta sem doc', () => {
+  test('perfil desconhecido não acessa dados nem altera o próprio perfil', async () => {
+    for (const uid of ['desconhecido']) {
+      const db = env.authenticatedContext(uid).firestore();
+      await permitido(db.doc('usuarios/' + uid).get());
+      for (const colecao of ['pacotes', 'devolucoes', 'historico', 'comprovantes', 'roteirizacoes', 'roteirizacoes_resumos']) {
+        await negado(db.collection(colecao).get(), uid + ' list ' + colecao);
+        await negado(db.doc(colecao + '/N1').set({ a: 1 }), uid + ' create ' + colecao);
+      }
+      await negado(db.doc('usuarios/' + uid).update({ perfil: 'operador' }), uid + ' escalada');
+    }
+  });
+  test('Leitor ativo lê inventário, listas e histórico, mas não altera dados', async () => {
+    const db = env.authenticatedContext('leitor').firestore();
+    for (const [colecao, id] of [['pacotes', 'SEED1'], ['devolucoes', 'DEV_SEED'], ['historico', 'EV1']]) {
+      await permitido(db.collection(colecao).get(), 'leitor list ' + colecao);
+      await permitido(db.doc(colecao + '/' + id).get(), 'leitor get ' + colecao);
+      await negado(db.doc(colecao + '/N1').set({ a: 1 }), 'leitor create ' + colecao);
+      await negado(db.doc(colecao + '/' + id).set({ a: 1 }, { merge: true }), 'leitor update ' + colecao);
+      await negado(db.doc(colecao + '/' + id).delete(), 'leitor delete ' + colecao);
+    }
+    for (const colecao of ['comprovantes', 'roteirizacoes', 'roteirizacoes_resumos']) {
+      await negado(db.collection(colecao).get(), 'leitor list ' + colecao);
+      await negado(db.doc(colecao + '/N1').set({ a: 1 }), 'leitor create ' + colecao);
+    }
+    await negado(db.doc('usuarios/leitor').update({ perfil: 'operador' }), 'leitor escalada');
+  });
   for (const uid of ['off', 'offsup']) {
     test(uid + ': lê o próprio doc (para o app deslogar), mas nada mais', async () => {
       const db = env.authenticatedContext(uid).firestore();
@@ -366,5 +396,455 @@ describe('6. Supervisor: operações de gerenciamento', () => {
     const { DB } = carregarApp('sup');
     await permitido(DB.importarPacote('SUP1', { motorista: 'M' }, 'PENDENTE', { devolucoesAbertas: [] }), 'importar');
     await permitido(DB.listHistorico({ limite: 10 }), 'listHistorico');
+  });
+});
+
+async function semear(prefixo, quantidade, status = 'Pacote No Piso') {
+  const ids = Array.from({ length: quantidade }, (_, i) => prefixo + String(i).padStart(4, '0'));
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    for (let i = 0; i < ids.length; i += 400) {
+      const lote = db.batch();
+      ids.slice(i, i + 400).forEach(id => lote.set(db.doc('pacotes/' + id), { status, motorista: 'M', cidade: 'Teste' }));
+      await lote.commit();
+    }
+  });
+  return ids;
+}
+const lerSemRegras = async caminho => {
+  let dados;
+  await env.withSecurityRulesDisabled(async ctx => { const s = await ctx.firestore().doc(caminho).get(); dados = s.exists ? s.data() : null; });
+  return dados;
+};
+const codigoErro = async promessa => { try { await promessa; } catch (e) { return e; } assert.fail('deveria falhar'); };
+
+describe('7. Devoluções em lotes com índice (Operador e Supervisor)', () => {
+  const operador = { uid: 'op', nome: 'Operador Teste' };
+  test('lista de 124 pacotes: criada, ampliada e reduzida em lotes com índice, revisão e controle coerentes', async () => {
+    const { DB } = carregarApp('op');
+    const TAM = DB.TAM_LOTE;
+    const antes = (await lerSemRegras('controle_indice/estado')).revisao;
+    const ids = await semear('L7A', 124);
+    await permitido(DB.createDevolucao({ id: 'DEV-124', pacotes: ids, operador_criacao: 'op' }), 'criar lista de 124');
+    const lotes = Math.ceil(124 / TAM);
+    let grupo = await lerSemRegras('devolucoes/DEV-124');
+    assert.equal(grupo.pacotes.length, 124);
+    assert.equal(grupo.revisao, lotes);
+    assert.equal((await lerSemRegras('controle_indice/estado')).revisao, antes + lotes);
+    for (const id of ids) assert.deepEqual((await lerSemRegras('indice/' + id)).grupos, ['DEV-124']);
+    for (const id of ids.slice(0, 3)) assert.equal((await lerSemRegras('pacotes/' + id)).reserva_ativa.id, 'DEV-124');
+
+    const mais = await semear('L7B', 45);
+    await permitido(DB.adicionarPacotesDevolucao('DEV-124', mais, 'op'), 'incluir 45 pacotes');
+    grupo = await lerSemRegras('devolucoes/DEV-124');
+    assert.equal(grupo.pacotes.length, 169);
+    const tirar = ids.slice(0, 50);
+    const removidos = await permitido(DB.removerPacotesDevolucao('DEV-124', tirar, operador), 'remover 50 pacotes');
+    assert.equal(removidos.length, 50);
+    grupo = await lerSemRegras('devolucoes/DEV-124');
+    assert.equal(grupo.pacotes.length, 119);
+    for (const id of tirar) {
+      assert.deepEqual((await lerSemRegras('indice/' + id)).grupos, []);
+      const p = await lerSemRegras('pacotes/' + id);
+      assert.equal(p.status, 'Pacote No Piso');
+      assert.equal(p.reserva_ativa, null);
+    }
+    await permitido(DB.removerPacoteDevolucao('DEV-124', mais[0], operador), 'remover um pacote');
+    assert.equal((await lerSemRegras('devolucoes/DEV-124')).pacotes.length, 118);
+  });
+
+  test('Supervisor também cria, inclui, remove e conclui; pacote em lista aberta não entra em outra', async () => {
+    const { DB } = carregarApp('sup');
+    const ids = await semear('L7S', 30);
+    await permitido(DB.createDevolucao({ id: 'DEV-SUP', pacotes: ids, operador_criacao: 'sup' }), 'criar');
+    const conflito = await codigoErro(DB.createDevolucao({ id: 'DEV-SUP2', pacotes: [ids[0]], operador_criacao: 'sup' }));
+    assert.match(String(conflito.message), /já pertence à devolução aberta DEV-SUP/);
+    await permitido(DB.removerPacotesDevolucao('DEV-SUP', ids.slice(0, 5), { uid: 'sup', nome: 'Sup' }), 'remover');
+    const r = await permitido(DB.conferirDevolucao('DEV-SUP', ids.slice(5, 20), { uid: 'sup', nome: 'Sup' }), 'conferir');
+    assert.equal(r.faltantes.length, 10);
+    const grupo = await lerSemRegras('devolucoes/DEV-SUP');
+    assert.equal(grupo.status, 'conferida_com_faltantes');
+    assert.equal((await lerSemRegras('pacotes/' + ids[6])).status, 'Pacote Devolvido');
+    assert.equal((await lerSemRegras('pacotes/' + ids[25])).status, 'Aguardando Devolução 2ª Tentativa');
+    await permitido(DB.createDevolucao({ id: 'DEV-SUP3', pacotes: [ids[0]], operador_criacao: 'sup' }), 'pacote removido pode entrar em nova lista');
+  });
+
+  test('regras recusam composição sem índice, índice sem grupo, revisão/controle ausentes e lote acima do limite', async () => {
+    const { DB } = carregarApp('op');
+    const ids = await semear('L7R', 4 + DB.TAM_LOTE + 1);
+    const db = env.authenticatedContext('op').firestore();
+    const grupo = (g, extra) => ({ id: g, status: 'aberta', criada_em: new Date(), conferida_em: null, operador_criacao: 'op', operador_conferencia: null, pacotes: [ids[0]], pacotes_conferidos: [], pacotes_faltantes: [], revisao: 1, ultimo_lote: [ids[0]], tipo_alteracao: 'adicionar', ...extra });
+    // grupo sem índice
+    await negado(db.doc('devolucoes/R1').set(grupo('R1')), 'grupo sem índice');
+    // índice sozinho
+    await negado(db.doc('indice/' + ids[0]).set({ grupos: ['R1'], grupo_alterado: 'R1' }), 'índice sozinho (grupo inexistente)');
+    // índice sozinho sobre grupo existente
+    await permitido(DB.createDevolucao({ id: 'R-OK', pacotes: [ids[1]], operador_criacao: 'op' }), 'lista válida');
+    await negado(db.doc('indice/' + ids[2]).set({ grupos: ['R-OK'], grupo_alterado: 'R-OK' }), 'índice sozinho em grupo existente');
+    await negado(db.doc('indice/' + ids[1]).set({ grupos: [], grupo_alterado: 'R-OK' }), 'apagar vínculo no índice sozinho');
+    await negado(db.doc('indice/' + ids[1]).delete(), 'apagar índice (operador)');
+    // grupo + índice, sem controle
+    let lote = db.batch();
+    lote.set(db.doc('devolucoes/R2'), grupo('R2'));
+    lote.set(db.doc('indice/' + ids[0]), { grupos: ['R2'], grupo_alterado: 'R2' });
+    await negado(lote.commit(), 'sem avançar o controle');
+    // grupo + índice + controle, mas revisão errada
+    const rev = (await lerSemRegras('controle_indice/estado')).revisao;
+    lote = db.batch();
+    lote.set(db.doc('devolucoes/R2'), grupo('R2', { revisao: 5 }));
+    lote.set(db.doc('indice/' + ids[0]), { grupos: ['R2'], grupo_alterado: 'R2' });
+    lote.update(db.doc('controle_indice/estado'), { revisao: rev + 1 });
+    await negado(lote.commit(), 'revisão inicial diferente de 1');
+    // controle saltando duas revisões
+    lote = db.batch();
+    lote.set(db.doc('devolucoes/R3'), grupo('R3', { pacotes: [ids[3]], ultimo_lote: [ids[3]] }));
+    lote.set(db.doc('indice/' + ids[3]), { grupos: ['R3'], grupo_alterado: 'R3' });
+    lote.update(db.doc('controle_indice/estado'), { revisao: rev + 50 });
+    await negado(lote.commit(), 'controle com salto');
+    // lote maior que o limite
+    const grande = ids.slice(0, DB.TAM_LOTE + 1);
+    lote = db.batch();
+    lote.set(db.doc('devolucoes/R4'), grupo('R4', { pacotes: grande, ultimo_lote: grande }));
+    grande.forEach(id => lote.set(db.doc('indice/' + id), { grupos: ['R4'], grupo_alterado: 'R4' }));
+    lote.update(db.doc('controle_indice/estado'), { revisao: rev + 1 });
+    await negado(lote.commit(), 'lote acima do limite');
+    // edição direta de pacotes numa lista aberta
+    await negado(db.doc('devolucoes/R-OK').update({ pacotes: [ids[1], ids[2]] }), 'incluir pacote sem metadados');
+    await negado(db.doc('devolucoes/R-OK').update({ pacotes: [] }), 'esvaziar lista');
+    await negado(db.doc('devolucoes/R-OK').update({ status: 'conferida' , pacotes: [] }), 'concluir esvaziando');
+    // índice de lista aberta de outro grupo não pode ser tomado
+    lote = db.batch();
+    lote.set(db.doc('devolucoes/R5'), grupo('R5', { pacotes: [ids[1]], ultimo_lote: [ids[1]] }));
+    lote.set(db.doc('indice/' + ids[1]), { grupos: ['R5'], grupo_alterado: 'R5' });
+    lote.update(db.doc('controle_indice/estado'), { revisao: rev + 1 });
+    await negado(lote.commit(), 'tomar pacote de lista aberta');
+    await negado(db.doc('controle_indice/estado').update({ revisao: rev + 5 }), 'controle com salto');
+    await negado(db.doc('controle_indice/estado').delete(), 'apagar controle');
+  });
+
+  test('devolução concluída nunca é reaberta nem ampliada; Ambulância não troca de composição', async () => {
+    const { DB } = carregarApp('op');
+    const ids = await semear('L7C', 6);
+    await permitido(DB.createDevolucao({ id: 'DEV-FECH', pacotes: ids.slice(0, 3), operador_criacao: 'op' }), 'criar');
+    await permitido(DB.conferirDevolucao('DEV-FECH', ids.slice(0, 3), operador), 'conferir');
+    const db = env.authenticatedContext('op').firestore();
+    await negado(db.doc('devolucoes/DEV-FECH').update({ status: 'aberta' }), 'reabrir');
+    await negado(db.doc('devolucoes/DEV-FECH').update({ status: 'aberta', pacotes_conferidos: [] }), 'reabrir limpando conferidos');
+    const erro = await codigoErro(DB.adicionarPacotesDevolucao('DEV-FECH', [ids[3]], 'op'));
+    assert.equal(erro.codigo, 'DEVOLUCAO_FECHADA');
+    const rev = (await lerSemRegras('controle_indice/estado')).revisao;
+    const lote = db.batch();
+    lote.update(db.doc('devolucoes/DEV-FECH'), { pacotes: [...ids.slice(0, 3), ids[3]], revisao: 2, ultimo_lote: [ids[3]], tipo_alteracao: 'adicionar' });
+    lote.set(db.doc('indice/' + ids[3]), { grupos: ['DEV-FECH'], grupo_alterado: 'DEV-FECH' });
+    lote.update(db.doc('controle_indice/estado'), { revisao: rev + 1 });
+    await negado(lote.commit(), 'ampliar lista concluída');
+    // Ambulância
+    await permitido(DB.criarAmbulancia({ id: 'AMB-OP', nome: 'Rota', motorista: 'Fulano', data_saida: '2026-12-28', pacotes: [ids[4], ids[5]] }, operador), 'criar ambulância');
+    await negado(db.doc('devolucoes/AMB-OP').update({ itens: [{ id: ids[4], status_anterior: 'Pacote No Piso' }] }), 'trocar itens');
+    await negado(db.doc('devolucoes/AMB-X').set({ tipo: 'ambulancia', exclusao_restrita: true, nome: 'x', motorista: 'y', data_saida: '2026-12-28', status: 'aguardando_retirada', itens: [], extra: 1 }), 'campo extra na Ambulância');
+  });
+});
+
+describe('8. Leitor: só confere listas já criadas', () => {
+  const operador = { uid: 'op', nome: 'Operador Teste' };
+  const leitorInfo = { uid: 'leitor', nome: 'Leitor Teste' };
+
+  test('Leitor confere Devolução (mesmo código do app), gera comprovante e histórico fica completo', async () => {
+    const op = carregarApp('op');
+    const ids = await semear('L8A', 30);
+    await permitido(op.DB.createDevolucao({ id: 'DEV-LEI', pacotes: ids, operador_criacao: 'op' }), 'operador cria');
+    const { DB } = carregarApp('leitor');
+    const resposta = await permitido(DB.conferirDevolucao('DEV-LEI', ids.slice(0, 22), leitorInfo), 'Leitor confere');
+    assert.equal(resposta.faltantes.length, 8);
+    const grupo = await lerSemRegras('devolucoes/DEV-LEI');
+    assert.equal(grupo.status, 'conferida_com_faltantes');
+    assert.equal(grupo.operador_conferencia, 'leitor');
+    assert.equal(grupo.pacotes_conferidos.length, 22);
+    assert.equal((await lerSemRegras('pacotes/' + ids[0])).status, 'Pacote Devolvido');
+    assert.equal((await lerSemRegras('pacotes/' + ids[29])).status, 'Aguardando Devolução 2ª Tentativa');
+    const eventos = await lerSemRegras('historico/' + resposta.conferencia_id + '_' + ids[3]);
+    assert.equal(eventos.operador, 'leitor');
+    // comprovante: só da própria lista conferida
+    await permitido(DB.addComprovante({ tipo: 'devolucao', pacotes: grupo.pacotes_conferidos, operador: 'leitor', devolucao_id: 'DEV-LEI' }), 'comprovante do Leitor');
+    const db = env.authenticatedContext('leitor').firestore();
+    await negado(db.doc('comprovantes/CMP-FALSO1').set({ id: 'CMP-FALSO1', emitido_em: new Date(), tipo: 'devolucao', pacotes: ids.slice(0, 2), operador: 'leitor', devolucao_id: 'DEV-LEI' }), 'comprovante com data do cliente / pacotes diferentes');
+    await negado(DB.addComprovante({ tipo: 'devolucao', pacotes: ids.slice(0, 22), operador: 'leitor', devolucao_id: 'DEV-INEXISTENTE' }), 'comprovante de lista inexistente');
+    await negado(DB.addComprovante({ tipo: 'devolucao', pacotes: ['X'], operador: 'op', devolucao_id: 'DEV-LEI' }), 'comprovante em nome de outro');
+    await negado(DB.addComprovante({ tipo: 'manual', pacotes: [], operador: 'leitor' }), 'comprovante genérico');
+    await negado(db.doc('comprovantes/CMP-SEED').delete(), 'apagar comprovante');
+  });
+
+  test('Leitor NÃO cria lista, NÃO altera composição nem escreve fora da conferência (regras, sem depender da tela)', async () => {
+    const op = carregarApp('op');
+    const ids = await semear('L8B', 8);
+    const outro = await semear('L8X', 3);
+    const livre = await semear('L8F', 2);
+    await permitido(op.DB.createDevolucao({ id: 'DEV-NEG', pacotes: ids, operador_criacao: 'op' }), 'operador cria');
+    await permitido(op.DB.createDevolucao({ id: 'DEV-NEG2', pacotes: outro, operador_criacao: 'op' }), 'operador cria outra');
+    const { DB } = carregarApp('leitor');
+    const db = env.authenticatedContext('leitor').firestore();
+    const rev = (await lerSemRegras('controle_indice/estado')).revisao;
+    const g = { id: 'LEI-NOVA', status: 'aberta', criada_em: new Date(), conferida_em: null, operador_criacao: 'leitor', operador_conferencia: null, pacotes: [], pacotes_conferidos: [], pacotes_faltantes: [], revisao: 1, ultimo_lote: [], tipo_alteracao: 'adicionar' };
+    await negado(DB.createDevolucao({ id: 'LEI-NOVA', pacotes: [livre[0]], operador_criacao: 'leitor' }), 'criar devolução pelo app');
+    await negado(db.doc('devolucoes/LEI-NOVA').set(g), 'criar devolução (raw, vazia)');
+    await negado(DB.adicionarPacotesDevolucao('DEV-NEG', [livre[1]], 'leitor'), 'incluir pacote');
+    await negado(DB.removerPacotesDevolucao('DEV-NEG', [ids[0]], leitorInfo), 'remover pacote');
+    await negado(db.doc('devolucoes/DEV-NEG').update({ pacotes: ids.slice(1) }), 'alterar pacotes direto');
+    await negado(db.doc('devolucoes/DEV-NEG').update({ pacotes: ids.slice(1), revisao: 2, ultimo_lote: [ids[0]], tipo_alteracao: 'remover' }), 'alterar pacotes com metadados');
+    await negado(db.doc('devolucoes/DEV-NEG').update({ status: 'conferida', pacotes_conferidos: ids, pacotes_faltantes: [], conferida_em: new Date(), operador_conferencia: 'leitor' }), 'fechar sem conferência');
+    await negado(db.doc('devolucoes/DEV-NEG').update({ status: 'conferida', conferencia_id: 'NAO-EXISTE' }), 'fechar com conferência inexistente');
+    await negado(db.doc('devolucoes/DEV-NEG').delete(), 'apagar lista');
+    await negado(db.doc('indice/' + outro[0]).set({ grupos: ['DEV-NEG'], grupo_alterado: 'DEV-NEG' }), 'escrever índice');
+    await negado(db.doc('indice/' + ids[0]).delete(), 'apagar índice');
+    await negado(db.doc('controle_indice/estado').update({ revisao: rev + 1 }), 'mexer no controle');
+    await negado(db.doc('pacotes/' + ids[0]).update({ status: 'Pacote Devolvido', reserva_ativa: null }), 'mudar pacote sem conferência');
+    await negado(db.doc('pacotes/' + outro[1]).update({ status: 'Pacote No Piso', motorista: 'X' }), 'mudar dado do pacote');
+    await negado(db.doc('pacotes/NOVO-LEI').set({ status: 'Em Rota' }), 'criar pacote');
+    await negado(db.doc('pacotes/' + ids[0]).delete(), 'apagar pacote');
+    await negado(db.doc('historico/EV-LEI').set({ tipo: 'devolucao', id_pacote: ids[0], operador: 'leitor', data_hora: new Date() }), 'histórico solto');
+    await negado(DB.setStatus({ id: livre[0], status: 'Pacote No Piso' }, 'Pacote Devolvido', { operador: 'leitor', tipo: 'atualizacao_lote' }), 'setStatus');
+    await negado(DB.criarAmbulancia({ id: 'AMB-LEI', nome: 'N', motorista: 'M', data_saida: '2026-12-28', pacotes: [livre[1]] }, leitorInfo), 'criar Ambulância');
+    await negado(DB.importarPacote('LEI-IMP-NOVO', { motorista: 'x' }, 'PENDENTE', { devolucoesAbertas: [] }), 'importar');
+    // conferência com dados de outra pessoa ou lista diferente
+    const dadosNeg = await lerSemRegras('devolucoes/DEV-NEG');
+    const lista = dadosNeg.pacotes;
+    const job = { grupo: 'DEV-NEG', operador: 'leitor', status: 'processando', revisao: dadosNeg.revisao, pacotes: lista, conferidos: [], processados: [], ultimo_pacote: '' };
+    await negado(db.doc('conferencias/J-FALSO1').set({ ...job, operador: 'op' }), 'conferência em nome de outro');
+    await negado(db.doc('conferencias/J-FALSO2').set({ ...job, pacotes: lista.slice(1) }), 'conferência com lista diferente');
+    await negado(db.doc('conferencias/J-FALSO3').set({ ...job, conferidos: ['NAO-ESTA'] }), 'conferido fora da lista');
+    await negado(db.doc('conferencias/J-FALSO4').set({ ...job, processados: [lista[0]] }), 'conferência já com processados');
+    // processar pacote fora da lista / de outra devolução usando uma conferência legítima
+    await permitido(db.doc('conferencias/J-LEI').set(job), 'conferência legítima');
+    const lote = db.batch();
+    lote.update(db.doc('conferencias/J-LEI'), { processados: [outro[0]], ultimo_pacote: outro[0] });
+    lote.update(db.doc('pacotes/' + outro[0]), { status: 'Pacote Devolvido', reserva_ativa: null, devolucao_id: 'DEV-NEG', ultima_conferencia: 'J-LEI', atualizado_em: new Date() });
+    await negado(lote.commit(), 'processar pacote de outra lista');
+    const lote2 = db.batch();
+    lote2.update(db.doc('conferencias/J-LEI'), { processados: [lista[0]], ultimo_pacote: lista[0] });
+    lote2.update(db.doc('pacotes/' + lista[0]), { status: 'Pacote Devolvido', reserva_ativa: null, devolucao_id: 'DEV-NEG', ultima_conferencia: 'J-LEI', atualizado_em: new Date(), motorista: 'ALTERADO' });
+    await negado(lote2.commit(), 'processar pacote alterando outro campo');
+    // nada foi alterado
+    const grupo = await lerSemRegras('devolucoes/DEV-NEG');
+    assert.equal(grupo.status, 'aberta');
+    assert.equal(grupo.pacotes.length, 8);
+  });
+
+  test('Leitor confere Ambulância (congelar, processar, expedir) e não altera a composição', async () => {
+    const op = carregarApp('op');
+    const ids = await semear('L8C', 5, 'Em Rota');
+    await permitido(op.DB.criarAmbulancia({ id: 'AMB-LEI2', nome: 'Rota Leitor', motorista: 'Beltrano', data_saida: '2026-12-29', pacotes: ids }, { uid: 'op', nome: 'Operador Teste' }), 'operador cria Ambulância');
+    const { DB } = carregarApp('leitor');
+    const db = env.authenticatedContext('leitor').firestore();
+    await negado(db.doc('devolucoes/AMB-LEI2').update({ itens: [] }), 'esvaziar itens');
+    await negado(db.doc('devolucoes/AMB-LEI2').update({ status: 'expedida' }), 'expedir sem conferir');
+    await permitido(DB.congelarAmbulancia('AMB-LEI2', ids.slice(0, 4), leitorInfo, true), 'congelar com 1 faltante');
+    await negado(db.doc('devolucoes/AMB-LEI2').update({ itens: [], pacotes_conferidos: [] }), 'trocar itens depois de congelar');
+    await permitido(DB.finalizarAmbulancia('AMB-LEI2'), 'finalizar');
+    const amb = await lerSemRegras('devolucoes/AMB-LEI2');
+    assert.equal(amb.status, 'expedida');
+    assert.equal(amb.processados.length, 5);
+    const exp = await lerSemRegras('pacotes/' + ids[0]);
+    assert.equal(exp.motorista, 'Beltrano');
+    assert.equal(exp.reserva_ativa, null);
+    const falt = await lerSemRegras('pacotes/' + ids[4]);
+    assert.equal(falt.status, 'Em Rota');
+    assert.equal(falt.pacote_faltante, true);
+    assert.equal((await lerSemRegras('historico/amb_AMB-LEI2_' + ids[0])).operador, 'leitor');
+    // sem reserva ou fora da Ambulância: negado
+    await negado(db.doc('pacotes/SEED2').update({ pacote_faltante: true, reserva_ativa: null, atualizado_em: new Date() }), 'marcar faltante de pacote qualquer');
+  });
+
+  test('Leitor falha com segurança se a devolução já foi concluída por outra pessoa', async () => {
+    const op = carregarApp('op');
+    const ids = await semear('L8D', 6);
+    await permitido(op.DB.createDevolucao({ id: 'DEV-LEI-C', pacotes: ids, operador_criacao: 'op' }), 'cria');
+    await permitido(op.DB.conferirDevolucao('DEV-LEI-C', ids, { uid: 'op', nome: 'Op' }), 'operador conclui antes');
+    const { DB } = carregarApp('leitor');
+    const erro = await codigoErro(DB.conferirDevolucao('DEV-LEI-C', ids.slice(0, 2), leitorInfo));
+    assert.match(String(erro.message), /já foi concluída/);
+    assert.equal((await lerSemRegras('devolucoes/DEV-LEI-C')).pacotes_faltantes.length, 0);
+  });
+});
+
+describe('9. Conclusão concorrente durante gravação em lotes', () => {
+  test('pacotes restantes não entram na devolução concluída; nova devolução é criada com eles', async () => {
+    const A = carregarApp('op');
+    const TAM = A.DB.TAM_LOTE;
+    const total = TAM * 3 + 5;
+    const ids = await semear('L9A', total);
+    const primeiro = ids.slice(0, TAM);
+    await permitido(A.DB.createDevolucao({ id: 'DEV-CONC', pacotes: primeiro, operador_criacao: 'op' }), 'lote inicial');
+    // simula: depois do 1º lote da inclusão, outra pessoa conclui
+    const originais = A.db.runTransaction.bind(A.db);
+    let chamadas = 0;
+    A.db.runTransaction = async (fn, opcoes) => {
+      const r = await originais(fn, opcoes);
+      chamadas++;
+      if (chamadas === 1) {
+        const B = carregarApp('sup');
+        await B.DB.conferirDevolucao('DEV-CONC', primeiro.concat(ids.slice(TAM, TAM + 1)), { uid: 'sup', nome: 'Sup' });
+      }
+      return r;
+    };
+    const erro = await codigoErro(A.DB.adicionarPacotesDevolucao('DEV-CONC', ids.slice(TAM), 'op'));
+    A.db.runTransaction = originais;
+    assert.equal(erro.codigo, 'DEVOLUCAO_FECHADA');
+    assert.equal(erro.adicionados.length, TAM);
+    assert.equal(erro.restantes.length, total - 2 * TAM);
+    const grupo = await lerSemRegras('devolucoes/DEV-CONC');
+    assert.ok(grupo.status.startsWith('conferida'));
+    assert.equal(grupo.pacotes.length, 2 * TAM);
+    const nunca = erro.restantes[0];
+    assert.equal((await lerSemRegras('pacotes/' + nunca)).reserva_ativa, undefined);
+    assert.equal(await lerSemRegras('indice/' + nunca), null);
+    // oferta aceita: nova devolução com os restantes
+    const C = carregarApp('op');
+    await permitido(C.DB.createDevolucao({ pacotes: erro.restantes, operador_criacao: 'op' }), 'nova devolução com os restantes');
+    const db = env.authenticatedContext('op').firestore();
+    // a devolução concluída continua concluída
+    assert.ok((await lerSemRegras('devolucoes/DEV-CONC')).status.startsWith('conferida'));
+    await negado(db.doc('devolucoes/DEV-CONC').update({ status: 'aberta' }), 'reabrir');
+  });
+
+  test('conferência em andamento é interrompida se a composição mudar (revisão)', async () => {
+    const A = carregarApp('op');
+    const ids = await semear('L9B', 6);
+    await permitido(A.DB.createDevolucao({ id: 'DEV-REV', pacotes: ids.slice(0, 4), operador_criacao: 'op' }), 'cria');
+    const originais = A.db.runTransaction.bind(A.db);
+    let n = 0;
+    A.db.runTransaction = async (fn, o) => {
+      const r = await originais(fn, o);
+      n++;
+      if (n === 1) { const B = carregarApp('sup'); await B.DB.adicionarPacotesDevolucao('DEV-REV', ids.slice(4), 'sup'); }
+      return r;
+    };
+    const erro = await codigoErro(A.DB.conferirDevolucao('DEV-REV', ids.slice(0, 4), { uid: 'op', nome: 'Op' }));
+    A.db.runTransaction = originais;
+    assert.match(String(erro.message), /composição mudou|permission|insufficient/i);
+    assert.equal((await lerSemRegras('devolucoes/DEV-REV')).status, 'aberta');
+  });
+});
+
+describe('10. Limpeza e exclusão mantêm o índice', () => {
+  test('Supervisor apaga pacotes (e seus índices) e limpa índice/conferências; Operador não', async () => {
+    const op = carregarApp('op');
+    await negado(op.DB.clearCollection('indice'), 'operador limpa índice');
+    await negado(op.DB.clearCollection('conferencias'), 'operador limpa conferências');
+    const ids = await semear('L10', 3);
+    await permitido(op.DB.createDevolucao({ id: 'DEV-LIMPA', pacotes: [ids[0]], operador_criacao: 'op' }), 'cria');
+    const sup = carregarApp('sup');
+    await assert.rejects(sup.DB.deletePacotesByIds([ids[0]]), /pertence à devolução aberta/);
+    await permitido(sup.DB.deletePacotesByIds([ids[1]]), 'apagar pacote avulso');
+    await permitido(sup.DB.conferirDevolucao('DEV-LIMPA', [ids[0]], { uid: 'sup', nome: 'Sup' }), 'conferir');
+    await permitido(sup.DB.deletePacotesByIds([ids[0]]), 'apagar pacote de lista concluída');
+    assert.equal(await lerSemRegras('indice/' + ids[0]), null);
+    assert.ok((await sup.DB.col.indice().get()).size > 0);
+    await permitido(sup.DB.clearCollection('indice'), 'supervisor limpa índice');
+    await permitido(sup.DB.clearCollection('conferencias'), 'supervisor limpa conferências');
+    assert.equal((await sup.DB.col.indice().get()).size, 0);
+    const estado = await lerSemRegras('controle_indice/estado');
+    assert.ok(estado && typeof estado.revisao === 'number');
+  });
+});
+
+
+
+test('auditoria é somente leitura e inicialização sintética preserva conflitos no emulador', async () => {
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async contexto => {
+    const db = contexto.firestore();
+    const documentos = {
+      'devolucoes/D1': { status: 'aberta', pacotes: [' LEG ', 'LEG', 'AUSENTE', '/'] },
+      'devolucoes/D2': { status: 'aberta', pacotes: ['LEG'] },
+      'devolucoes/D3': { status: 'aberta', pacotes: ['SO'] },
+      'devolucoes/AMB': { tipo: 'ambulancia', status: 'aberta', pacotes: ['LEG'] },
+      'pacotes/LEG': { status: 'Pacote No Piso' },
+      'pacotes/SO': { status: 'Pacote No Piso' },
+      'indice/LEG': { grupos: ['D1'] },
+      'indice/SO': { grupos: ['D3'] },
+      'indice/EXTRA': { grupos: ['D9'] }
+    };
+    for (const [caminho, dados] of Object.entries(documentos)) await db.doc(caminho).set(dados);
+    const { auditar, inicializarEmulador } = createRequire(import.meta.url)('../scripts/auditar-indice.cjs');
+    const resultado = await auditar(db);
+    assert.deepEqual(resultado, { gruposAbertos: 3, pacotesReferenciados: 3, conflitos: 1, idsNaoNormalizados: 1, idsInvalidos: 1, listasInvalidas: 0, duplicatas: 1, pacotesAusentes: 1, indicesAusentes: 1, indicesDivergentes: 1, indicesExtras: 1 });
+    for (const [caminho, dados] of Object.entries(documentos)) assert.deepEqual((await db.doc(caminho).get()).data(), dados);
+    assert.equal((await db.collection('indice').get()).size, 3);
+    await assert.rejects(inicializarEmulador(db), /revisão de controle ausente ou inválida/);
+    await db.doc('controle_indice/estado').set({ revisao: 0 });
+    await assert.rejects(inicializarEmulador(db), /IDs inválidos, listas inválidas ou pacotes ausentes/);
+    assert.deepEqual((await db.doc('indice/LEG').get()).data(), { grupos: ['D1'] });
+    await db.doc('devolucoes/D1').update({ pacotes: [' LEG ', 'LEG'] });
+    await assert.rejects(inicializarEmulador(db, { aposLeitura: async () => {
+      await db.runTransaction(async transacao => {
+        const controle = db.doc('controle_indice/estado');
+        const estado = await transacao.get(controle);
+        transacao.set(db.doc('devolucoes/D4'), { status: 'aberta', pacotes: ['LEG'] });
+        transacao.set(db.doc('indice/LEG'), { grupos: ['D1', 'D4'] });
+        transacao.update(controle, { revisao: estado.data().revisao + 1 });
+      });
+    } }), /dados alterados durante a leitura ou reconciliação/);
+    assert.deepEqual((await db.doc('indice/LEG').get()).data(), { grupos: ['D1', 'D4'] });
+    const inicializado = await inicializarEmulador(db);
+    assert.equal(inicializado.conflitos, 1);
+    assert.equal(inicializado.idsNaoNormalizados, 1);
+    assert.equal(inicializado.indicesDivergentes, 0);
+    assert.equal(inicializado.indicesExtras, 0);
+    assert.deepEqual((await db.doc('indice/LEG').get()).data().grupos, ['D1', 'D2', 'D4']);
+    assert.deepEqual((await db.doc('indice/EXTRA').get()).data().grupos, []);
+    assert.equal((await inicializarEmulador(db)).conflitos, 1);
+  });
+});
+
+test('inicialização rejeita alteração concorrente após leitura transacional da revisão', async () => {
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async contexto => {
+    const db = contexto.firestore();
+    await db.doc('controle_indice/estado').set({ revisao: 0 });
+    await db.doc('pacotes/P').set({ status: 'Pacote No Piso' });
+    const { inicializarEmulador } = createRequire(import.meta.url)('../scripts/auditar-indice.cjs');
+    let alterou = false;
+    await assert.rejects(inicializarEmulador(db, { aposControle: async () => {
+      if (alterou) return;
+      alterou = true;
+      await db.runTransaction(async transacao => {
+        const controle = db.doc('controle_indice/estado');
+        const estado = await transacao.get(controle);
+        transacao.set(db.doc('devolucoes/CONCORRENTE'), { status: 'aberta', pacotes: ['P'] });
+        transacao.set(db.doc('indice/P'), { grupos: ['CONCORRENTE'] });
+        transacao.update(controle, { revisao: estado.data().revisao + 1 });
+      });
+    } }), /dados alterados durante a leitura ou reconciliação/);
+    assert.deepEqual((await db.doc('indice/P').get()).data().grupos, ['CONCORRENTE']);
+    const resultado = await inicializarEmulador(db);
+    assert.equal(resultado.indicesDivergentes, 0);
+  });
+});
+
+test('inicialização sintética interrompe entre lotes e permite repetir sem apagar alteração', async () => {
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async contexto => {
+    const db = contexto.firestore();
+    const lote = db.batch();
+    lote.set(db.doc('controle_indice/estado'), { revisao: 0 });
+    for (let numero = 0; numero < 401; numero++) lote.set(db.doc('pacotes/P' + String(numero).padStart(3, '0')), { status: 'Pacote No Piso' });
+    await lote.commit();
+    const { inicializarEmulador } = createRequire(import.meta.url)('../scripts/auditar-indice.cjs');
+    const inicio = Date.now();
+    await assert.rejects(inicializarEmulador(db, { aposLote: async () => {
+      await db.runTransaction(async transacao => {
+        const controle = db.doc('controle_indice/estado');
+        const estado = await transacao.get(controle);
+        transacao.set(db.doc('devolucoes/CONCORRENTE'), { status: 'aberta', pacotes: ['P400'] });
+        transacao.set(db.doc('indice/P400'), { grupos: ['CONCORRENTE'] });
+        transacao.update(controle, { revisao: estado.data().revisao + 1 });
+      });
+    } }), /dados alterados durante a leitura ou reconciliação/);
+    assert.deepEqual((await db.doc('indice/P400').get()).data().grupos, ['CONCORRENTE']);
+    const resultado = await inicializarEmulador(db);
+    assert.equal(resultado.documentosAtualizados, 401);
+    assert.equal(resultado.indicesDivergentes, 0);
+    assert.deepEqual((await db.doc('indice/P400').get()).data().grupos, ['CONCORRENTE']);
+    console.log('Inicialização sintética: 401 índices, lotes de até 400; interrupção e repetição em ' + (Date.now() - inicio) + ' ms, com Rules desativadas.');
   });
 });

@@ -132,13 +132,7 @@
       confirmBtn.textContent = 'Processando...';
       try {
         let criados = 0, atualizados = 0, ignorados = 0, reservados = 0;
-        const devolucoesAbertas = await DB.listDevolucoes('aberta');
-        const gruposPorPacote = new Map();
-        devolucoesAbertas.forEach(devolucao => (devolucao.pacotes || []).forEach(id => {
-          id = normalizeId(id);
-          if (!gruposPorPacote.has(id)) gruposPorPacote.set(id, []);
-          gruposPorPacote.get(id).push(devolucao.id);
-        }));
+        const gruposPorPacote = await DB.gruposAbertosPorPacote(preview.map(item => item.id));
         for (const p of preview) {
           const r = p.row;
           const dados = { id_pacote: p.id, rota: r.ROTA || '', motivo_sistematico: p.motivoSistematico, motorista: p.motorista, cidade: p.cidade, status_csv: p.statusCsv, data_rota: dataRota, transportadora, operador_importacao: operador.uid, operador_importacao_nome: operador.nome };

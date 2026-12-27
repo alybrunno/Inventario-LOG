@@ -395,6 +395,8 @@
       const devolucoes = await DB.clearCollection('devolucoes', true);
       resultado.devolucoes = devolucoes.apagados;
       resultado.ambulancias_mantidas = devolucoes.mantidos;
+      await DB.clearCollection('indice');
+      await DB.clearCollection('conferencias');
       resultado.comprovantes = await DB.clearCollection('comprovantes');
       resultado.historico = await DB.clearCollection('historico');
     } catch (e) {

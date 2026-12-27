@@ -2,7 +2,7 @@
    app.js — bootstrap da aplicação
    ============================================================ */
 (function () {
-  const { $, toast } = window.U;
+  const { $, $$, toast } = window.U;
   let loginRequested = false;
   let entrance = null;
 
@@ -339,7 +339,12 @@
     if (navUsuarios) navUsuarios.hidden = !isSup;
     const navGerenciamento = $('[data-route="gerenciamento"]');
     if (navGerenciamento) navGerenciamento.hidden = !isSup;
-    // oculta nada por perfil (operador pode tudo menos apagar; apagar é tratado nas telas)
+    $$('.nav-link').forEach(link => {
+      const route = link.getAttribute('data-route');
+      link.hidden = user.perfil === 'leitor'
+        ? !['dashboard', 'devolucoes', 'ambulancia'].includes(route)
+        : !isSup && ['usuarios', 'gerenciamento'].includes(route);
+    });
     if (!window.__routerStarted) {
       Router.start();
       window.__routerStarted = true;

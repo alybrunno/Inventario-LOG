@@ -106,7 +106,7 @@
       const ids = [...new Set(rows.map(r => r.id_pacote).filter(Boolean))];
       atuais = new Map((await U.enriquecerPacotes(await DB.getPacotes(ids))).map(p => [p.id, p]));
     } catch (e) {
-      console.error(e); toast('Não foi possível consultar o estado atual dos pacotes.', 'warn');
+      console.error('Falha inesperada.', e && (e.code || e.name)); toast('Não foi possível consultar o estado atual dos pacotes.', 'warn');
       atuais = null;
     }
 

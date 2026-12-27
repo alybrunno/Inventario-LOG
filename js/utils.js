@@ -296,7 +296,7 @@
       const operadores = await DB.operadoresRegistroFisico(pacotes.map(p => p.id || p.id_pacote));
       return pacotes.map(p => ({ ...p, _registroFisico: operadores[p.id || p.id_pacote] }));
     } catch (e) {
-      console.error('Falha ao consultar operadores do registro físico:', e);
+      console.error('Falha ao consultar operadores do registro físico:', e && (e.code || e.name));
       if (notificar) toast('Não foi possível consultar os operadores de registro físico.', 'warn');
       return pacotes.map(p => ({ ...p, _registroFisico: { nome: 'Consulta indisponível', uid: 'Consulta indisponível' } }));
     }
@@ -379,10 +379,18 @@
   }
   function debounce(fn, ms = 300) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
 
+  // Célula de CSV segura: neutraliza injeção de fórmula (= + - @ TAB CR no início) com apóstrofo
+  // e aplica as aspas padrão (separador ';', aspas, quebras de linha).
+  function csvCell(valor) {
+    let s = String(valor == null ? '' : valor);
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return /[;"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+
   window.U = {
     STATUS, STATUS_ORDER, FINALIZADOS, TRANSPORTADORAS, STATUS_CLASS, normalizarStatus, statusBadge, tentativasRealizadas,
     el, $, $$, escapeHtml, MOTIVOS, motivoOptions, toast, modal, confirmDialog,
     extractCity, todayISO, parseDateFlexible, daysBetween, fmtDate, fmtDateTime,
-    parseCSV, pacoteCampos, pacoteLink, pacoteDetalhes, enriquecerPacotes, beep, primeAudio, feedbackStamp: () => toastCount + beepCount, uid, normalizeId, extrairIdRegistro, debounce
+    parseCSV, pacoteCampos, pacoteLink, pacoteDetalhes, enriquecerPacotes, beep, primeAudio, feedbackStamp: () => toastCount + beepCount, uid, normalizeId, extrairIdRegistro, debounce, csvCell
   };
 })();

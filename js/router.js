@@ -42,7 +42,7 @@
       await routes[name].render(content, params);
     } catch (e) {
       if (request !== navigation || !Auth.current()) return;
-      console.error(e);
+      console.error('Falha inesperada.', e && (e.code || e.name));
       content.innerHTML = `<div class="card"><h3>Erro ao carregar</h3><p class="muted">${U.escapeHtml(e.message || e)}</p></div>`;
       toast('Erro: ' + (e.message || e), 'error');
     }

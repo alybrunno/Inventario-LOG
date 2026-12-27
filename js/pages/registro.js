@@ -64,7 +64,7 @@
     let pacote;
     try { pacote = await DB.getPacote(id); }
     catch (error) {
-      console.error('Falha ao consultar pacote:', error);
+      console.error('Falha ao consultar pacote:', error && (error.code || error.name));
       if (isCurrent()) toast('Não foi possível consultar o pacote. Verifique a conexão e tente novamente.', 'error', 6000);
       return;
     }
@@ -90,7 +90,7 @@
         atualizarDetalhes(detalhe[0]);
       }).catch(error => {
         clearTimeout(limite);
-        console.error('Falha ao consultar operadores do registro físico:', error);
+        console.error('Falha ao consultar operadores do registro físico:', error && (error.code || error.name));
         atualizarDetalhes(indisponivel);
       });
     }

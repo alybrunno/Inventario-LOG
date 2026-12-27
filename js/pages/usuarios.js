@@ -36,7 +36,7 @@
     try {
       rows = await DB.listUsuarios();
     } catch (e) {
-      console.error('[usuarios.load] falha ao listar usuarios:', e && e.code, e);
+      console.error('[usuarios.load] falha ao listar usuarios:', e && e.code);
       body.innerHTML = `<tr><td colspan="5" class="empty">Erro ao carregar: ${escapeHtml(e.code || e.message || String(e))}</td></tr>`;
       return;
     }
@@ -81,7 +81,7 @@
             toast(`Usuário ${ativo ? 'desativado' : 'ativado'}.`, 'ok');
             await load(container);
           } catch (e) {
-            console.error('[usuarios.toggle] falha:', e && e.code, e);
+            console.error('[usuarios.toggle] falha:', e && e.code);
             toast('Erro: ' + (e.code || e.message || e), 'error');
           }
         });
@@ -136,7 +136,7 @@
               close();
               await load(container);
             } catch (e) {
-              console.error('[usuarios.edit] falha ao salvar:', e && e.code, e);
+              console.error('[usuarios.edit] falha ao salvar:', e && e.code);
               errEl.hidden = false;
               errEl.textContent = 'Erro ao salvar: ' + (e.code || e.message || e);
               return false;

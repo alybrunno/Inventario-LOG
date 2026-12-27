@@ -637,7 +637,7 @@
     try {
       snap = await ref.get();
     } catch (e) {
-      console.error('[DB.ensureUsuario] falha ao LER usuarios/' + user.uid + ' (verifique firestore.rules):', e && e.code, e);
+      console.error('[DB.ensureUsuario] falha ao ler o perfil do usuário:', e && e.code);
       throw e;
     }
     if (!snap.exists) {
@@ -655,7 +655,7 @@
       try {
         await ref.set(novo);
       } catch (e) {
-        console.error('[DB.ensureUsuario] falha ao CRIAR usuarios/' + user.uid + ' (verifique firestore.rules):', e && e.code, e);
+        console.error('[DB.ensureUsuario] falha ao criar o perfil do usuário:', e && e.code);
         throw e;
       }
       return novo;

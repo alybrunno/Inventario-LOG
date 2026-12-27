@@ -152,7 +152,7 @@
         preview = []; parsedRows = [];
         Router.navigate('importar');
       } catch (e) {
-        console.error(e); toast('Erro: ' + (e.message || e), 'error');
+        console.error('Falha inesperada.', e && (e.code || e.name)); toast('Erro: ' + (e.message || e), 'error');
       } finally {
         processing = false; confirmBtn.disabled = preview.length === 0; previewBtn.disabled = parsedRows.length === 0;
         fileInput.disabled = false; dateInput.disabled = false; carrierInput.disabled = false;

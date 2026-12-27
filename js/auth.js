@@ -27,7 +27,7 @@
       const cred = await auth.signInWithEmailAndPassword(email, password);
       return cred.user;
     } catch (e) {
-      console.error('[Auth.login] falha no signInWithEmailAndPassword:', e && e.code, e);
+      console.error('[Auth.login] falha no signInWithEmailAndPassword:', e && e.code);
       throw e;
     }
   }
@@ -56,7 +56,7 @@
           // Falha ao criar/ler o doc em "usuarios" (ex.: regras do Firestore).
           // NÃO impede o login: usa um perfil mínimo (operador) para que o
           // usuário autenticado consiga entrar no app mesmo assim.
-          console.error('[Auth.init] ensureUsuario falhou; usando perfil mínimo (operador):', e && e.code, e);
+          console.error('[Auth.init] ensureUsuario falhou; usando perfil mínimo (operador):', e && e.code);
           toast('Aviso: não foi possível carregar seu perfil (' + (e.code || e.message || e) + '). Entrando como operador.', 'warn', 6000);
           currentUser = {
             uid: user.uid,

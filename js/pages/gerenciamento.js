@@ -266,7 +266,7 @@
       const ids = [...new Set(rows.map(r => r.id_pacote).filter(Boolean))];
       atuais = new Map((await U.enriquecerPacotes(await DB.getPacotes(ids))).map(p => [p.id, p]));
     } catch (e) {
-      console.error(e); toast('Não foi possível consultar o estado atual dos pacotes.', 'warn');
+      console.error('Falha inesperada.', e && (e.code || e.name)); toast('Não foi possível consultar o estado atual dos pacotes.', 'warn');
       atuais = null;
     }
     const body = el('div');
@@ -333,7 +333,7 @@
             try {
               apagados = await DB.deleteHistoricoByIds(ids);
             } catch (e) {
-              console.error('[gerenciamento.abrirHistorico] falha:', e && e.code, e);
+              console.error('[gerenciamento.abrirHistorico] falha:', e && e.code);
               toast('Erro ao apagar histórico: ' + (e.code || e.message || e), 'error');
               return false;
             }
@@ -345,7 +345,7 @@
                 operador_nome: info.operador_nome,
                 detalhes: { alvo: 'historico', apagados }
               });
-            } catch (e) { console.error('[gerenciamento] falha ao registrar exclusão de histórico:', e); }
+            } catch (e) { console.error('[gerenciamento] falha ao registrar exclusão de histórico:', e && (e.code || e.name)); }
             toast(`${apagados} registro(s) apagado(s).`, 'ok');
             close();
             return false;
@@ -398,7 +398,7 @@
       resultado.comprovantes = await DB.clearCollection('comprovantes');
       resultado.historico = await DB.clearCollection('historico');
     } catch (e) {
-      console.error('[gerenciamento.apagarTudo] falha:', e && e.code, e);
+      console.error('[gerenciamento.apagarTudo] falha:', e && e.code);
       toast('Erro ao limpar: ' + (e.code || e.message || e), 'error');
       return;
     }
@@ -411,7 +411,7 @@
         operador_nome: info.operador_nome,
         detalhes: resultado
       });
-    } catch (e) { console.error('[gerenciamento] falha ao registrar limpeza_total:', e); }
+    } catch (e) { console.error('[gerenciamento] falha ao registrar limpeza_total:', e && (e.code || e.name)); }
 
     const mantidas = resultado.ambulancias_mantidas;
     toast(`Base limpa: ${resultado.pacotes} pacotes, ${resultado.devolucoes} devoluções, ${resultado.comprovantes} comprovantes, ${resultado.historico} históricos.${mantidas ? ` ${mantidas} Ambulância(s) foram mantidas; apenas o Supervisor pode apagá-las.` : ''}`, mantidas ? 'warn' : 'ok', 8000);
@@ -424,7 +424,7 @@
     try {
       apagados = await fn();
     } catch (e) {
-      console.error('[gerenciamento.executarExclusao] falha:', e && e.code, e);
+      console.error('[gerenciamento.executarExclusao] falha:', e && e.code);
       toast('Erro ao apagar: ' + (e.code || e.message || e), 'error');
       return;
     }
@@ -435,7 +435,7 @@
         operador_nome: info.operador_nome,
         detalhes: { ...histEv.detalhes, apagados }
       });
-    } catch (e) { console.error('[gerenciamento] falha ao registrar histórico:', e); }
+    } catch (e) { console.error('[gerenciamento] falha ao registrar histórico:', e && (e.code || e.name)); }
     toast(msgOk, 'ok');
   }
 

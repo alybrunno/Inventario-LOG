@@ -358,10 +358,7 @@
   }
 
   function exportCsv(headers, list, fileBase) {
-    const esc = (v) => {
-      const s = String(v == null ? '' : v);
-      return /[;"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
-    };
+    const esc = U.csvCell;
     const lines = [headers.map(esc).join(';')];
     list.forEach(p => lines.push(rowValues(p).map(esc).join(';')));
     const content = '\uFEFF' + lines.join('\r\n');

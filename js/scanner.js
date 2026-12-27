@@ -89,7 +89,7 @@
         await onScan(code, isCurrent, operation.controller.signal, () => isCurrent() ? startSaving(operation) : null, aguardarDecisao);
         if (!encerrou && isCurrent() && window.U.feedbackStamp() === marca) toast('Leitura concluída' + (code ? ': ' + code : '') + '.', 'ok', 1800);
       } catch (error) {
-        console.error('Falha ao processar leitura:', error);
+        console.error('Falha ao processar leitura:', error && (error.code || error.name));
         if (!encerrou && isCurrent()) { beep(false); toast('Não foi possível processar a leitura. Tente novamente.', 'error', 6000); }
       } finally {
         clearTimeout(watchdog);
@@ -192,7 +192,7 @@
             await submitManual(code, operation);
           }
         } catch (error) {
-          console.error('Falha ao concluir leitura da câmera:', error);
+          console.error('Falha ao concluir leitura da câmera:', error && (error.code || error.name));
           beep(false);
           toast('Não foi possível concluir a leitura. Bipe novamente.', 'error', 6000);
         } finally {
@@ -228,7 +228,7 @@
         if (!active.ending) feedback.textContent = 'Aponte a câmera para o código do pacote';
       } catch (error) {
         if (!active.cancelled && isMounted()) {
-          console.error(error);
+          console.error('Falha inesperada.', error && (error.code || error.name));
           beep(false);
           toast('Não foi possível acessar a câmera: ' + (error.message || error), 'error', 6000);
         }
@@ -272,10 +272,10 @@
       const stream = video.srcObject;
       if (stream && typeof stream.getTracks === 'function') {
         for (const track of stream.getTracks()) {
-          try { track.stop(); } catch (error) { console.error('Falha ao liberar faixa da câmera:', error); }
+          try { track.stop(); } catch (error) { console.error('Falha ao liberar faixa da câmera:', error && (error.code || error.name)); }
         }
       }
-      try { video.srcObject = null; } catch (error) { console.error('Falha ao desvincular câmera:', error); }
+      try { video.srcObject = null; } catch (error) { console.error('Falha ao desvincular câmera:', error && (error.code || error.name)); }
     }
   }
 
@@ -300,28 +300,28 @@
           releaseMedia(active);
           if (active.instance && active.running) {
             try { await withTimeout(Promise.resolve().then(() => active.instance.stop()), STOP_TIMEOUT_MS, 'stop() não respondeu'); }
-            catch (error) { console.error('Falha ao encerrar câmera iniciada tardiamente:', error); }
+            catch (error) { console.error('Falha ao encerrar câmera iniciada tardiamente:', error && (error.code || error.name)); }
           }
           releaseMedia(active);
           if (active.instance) {
             try { await withTimeout(Promise.resolve().then(() => active.instance.clear()), STOP_TIMEOUT_MS, 'clear() não respondeu'); }
-            catch (error) { console.error('Falha ao limpar leitor iniciado tardiamente:', error); }
+            catch (error) { console.error('Falha ao limpar leitor iniciado tardiamente:', error && (error.code || error.name)); }
           }
           releaseMedia(active);
           active.overlay.remove();
         };
-        active.rawStart.then(cleanupLateStart, cleanupLateStart).catch(error => console.error('Falha ao liberar câmera:', error));
+        active.rawStart.then(cleanupLateStart, cleanupLateStart).catch(error => console.error('Falha ao liberar câmera:', error && (error.code || error.name)));
         if (session === active) session = null;
         return false;
       }
       if (active.instance && active.running) {
         try { await withTimeout(Promise.resolve().then(() => active.instance.stop()), STOP_TIMEOUT_MS, 'stop() não respondeu'); }
-        catch (error) { console.error('Falha ao encerrar a câmera:', error); }
+        catch (error) { console.error('Falha ao encerrar a câmera:', error && (error.code || error.name)); }
       }
       releaseMedia(active);
       if (active.instance) {
         try { await withTimeout(Promise.resolve().then(() => active.instance.clear()), STOP_TIMEOUT_MS, 'clear() não respondeu'); }
-        catch (error) { console.error('Falha ao limpar o leitor:', error); }
+        catch (error) { console.error('Falha ao limpar o leitor:', error && (error.code || error.name)); }
       }
       releaseMedia(active);
       active.overlay.remove();

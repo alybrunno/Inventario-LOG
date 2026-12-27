@@ -30,7 +30,7 @@
       });
       if (mudou) renderizarPreservandoDetalhes();
     }).catch(error => {
-      console.error('Falha ao consultar operadores do registro físico:', error);
+      console.error('Falha ao consultar operadores do registro físico:', error && (error.code || error.name));
       if (!body.isConnected) return;
       let mudou = false;
       pendentes.forEach(pacote => {
@@ -118,7 +118,7 @@
     try {
       await listar(container);
     } catch (error) {
-      console.error('Falha ao atualizar a lista após gravação:', error);
+      console.error('Falha ao atualizar a lista após gravação:', error && (error.code || error.name));
       if (!container.isConnected) return;
       toast('Gravação concluída, mas a lista não foi atualizada. Atualize a lista; não repita a gravação.', 'warn', 9000);
       const list = $('#dev-list', container);
@@ -191,7 +191,7 @@
       let pacote;
       try { pacote = await DB.getPacote(id); }
       catch (error) {
-        console.error('Falha ao consultar pacote:', error);
+        console.error('Falha ao consultar pacote:', error && (error.code || error.name));
         if (isCurrent()) { beep(false); toast('Não foi possível consultar o pacote. Verifique a conexão e tente novamente.', 'error', 6000); }
         return;
       }
@@ -355,7 +355,7 @@
         const ok = await confirmDialog('Gerar comprovante de devolução (A4/PDF) agora?', { title: 'Comprovante' });
         if (ok) {
           try { await gerarComprovante(devId); }
-          catch (error) { console.error('Falha ao gerar comprovante após conferência:', error); return { erroComprovante: true }; }
+          catch (error) { console.error('Falha ao gerar comprovante após conferência:', error && (error.code || error.name)); return { erroComprovante: true }; }
         }
         return true;
       } finally { finishSaving(); }
@@ -387,7 +387,7 @@
             await gerarComprovante(devId);
             close();
           } catch (error) {
-            console.error('Falha ao tentar novamente o comprovante:', error);
+            console.error('Falha ao tentar novamente o comprovante:', error && (error.code || error.name));
             estado.textContent = 'Não foi possível confirmar o salvamento. Verifique novamente antes de outra tentativa.';
           } finally {
             tentando = false;

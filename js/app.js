@@ -113,7 +113,7 @@
         }
         if (points.length) logoTargets = shards.map(() => points[Math.floor(random() * points.length)]);
       } catch (error) {
-        console.error('Falha ao preparar a marca de entrada:', error);
+        console.error('Falha ao preparar a marca de entrada:', error && (error.code || error.name));
       }
     };
     logo.src = 'assets/logo-entrada-alysson.png';
@@ -288,7 +288,7 @@
               render(Math.min((now - started) / 1000, duration));
               entrance.frame = requestAnimationFrame(animate);
             } catch (error) {
-              console.error('Falha na transição visual:', error);
+              console.error('Falha na transição visual:', error && (error.code || error.name));
               finishEntrance();
             }
           };
@@ -296,7 +296,7 @@
           snapshot.remove();
           entrance.frame = requestAnimationFrame(animate);
         } catch (error) {
-          console.error('Falha na transição visual:', error);
+          console.error('Falha na transição visual:', error && (error.code || error.name));
           finishEntrance();
         }
       };
@@ -306,7 +306,7 @@
       image.src = url;
       overlay.focus({ preventScroll: true });
     } catch (error) {
-      console.error('Falha na transição visual:', error);
+      console.error('Falha na transição visual:', error && (error.code || error.name));
       if (entrance && entrance.overlay === overlay) finishEntrance(false);
       else { overlay.remove(); $('#app').inert = false; $('#modal-root').inert = false; }
     }
@@ -402,7 +402,7 @@
               toast('Nome salvo com sucesso.', 'ok');
               close();
             } catch (e) {
-              console.error('[maybeAskNome] falha ao salvar nome:', e && e.code, e);
+              console.error('[maybeAskNome] falha ao salvar nome:', e && e.code);
               errEl.hidden = false;
               errEl.textContent = 'Erro ao salvar: ' + (e.code || e.message || e);
               return false;
@@ -431,7 +431,7 @@
       loginRequested = false;
       finishEntrance(false);
       // Mostra QUALQUER erro ao usuário, não só os mapeados.
-      console.error('[login] erro ao entrar:', err && err.code, err);
+      console.error('[login] erro ao entrar:', err && err.code);
       errEl.hidden = false;
       errEl.textContent = traduzErro(err);
     } finally {

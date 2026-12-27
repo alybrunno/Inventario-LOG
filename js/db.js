@@ -45,12 +45,29 @@
     if (reserva && (!tipo || reserva.tipo !== tipo || reserva.id !== id)) throw new Error('Pacote reservado em ' + (reserva.tipo === 'ambulancia' ? 'outra Ambulância' : 'uma devolução aberta') + '.');
   }
 
+  // Leitura com timeout curto; se travar, reinicia a rede do Firestore e tenta UMA vez de novo.
+  const LEITURA_TIMEOUT_MS = 6000;
+  async function lerComRetry(etapa, fn) {
+    const tentar = () => new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(Object.assign(new Error('timeout de leitura'), { code: 'leitura-timeout' })), LEITURA_TIMEOUT_MS);
+      fn().then(v => { clearTimeout(t); resolve(v); }, e => { clearTimeout(t); reject(e); });
+    });
+    try { return await tentar(); }
+    catch (e) {
+      if (!e || e.code !== 'leitura-timeout') throw e;
+      if (window.Scanner && Scanner.trace) Scanner.trace('retry', etapa);
+      try { await db.disableNetwork(); } catch (_) {}
+      try { await db.enableNetwork(); } catch (_) {}
+      return tentar();
+    }
+  }
+
   async function lerPorIds(colecao, ids) {
     const unicos = [...new Set(ids)];
     const blocos = [];
     for (let i = 0; i < unicos.length; i += 10) blocos.push(unicos.slice(i, i + 10));
     const porBloco = await emParalelo(blocos, async chunk => {
-      const snap = await colecao().where(firebase.firestore.FieldPath.documentId(), 'in', chunk).get();
+      const snap = await lerComRetry('lerPorIds', () => colecao().where(firebase.firestore.FieldPath.documentId(), 'in', chunk).get());
       return snap.docs.map(d => ({ id: d.id, ...d.data() }));
     });
     return porBloco.flat();
@@ -85,7 +102,7 @@
   // ---------- PACOTES ----------
   async function getPacote(id) {
     id = normalizeId(id);
-    const snap = await col.pacotes().doc(id).get();
+    const snap = await lerComRetry('getPacote', () => col.pacotes().doc(id).get());
     return snap.exists ? { id: snap.id, ...snap.data() } : null;
   }
 

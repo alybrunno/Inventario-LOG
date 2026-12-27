@@ -58,7 +58,7 @@ const CAMERA_FALSA = () => {
     const ctx = await browser.newContext({ viewport: { width: 400, height: 850 } });
     const page = await ctx.newPage();
     const erros = [];
-    page.on('console', m => { if (m.type() === 'error') erros.push(m.text()); });
+    page.on('console', m => { if (m.type() === 'error') erros.push(m.text()); }); page.on('pageerror', e => console.log('PAGEERR', e.message));
     await page.route(/^https?:\/\/(?!127\.0\.0\.1|localhost)/, r => r.abort());
     for (const lib of ['app', 'auth', 'firestore']) await page.route(new RegExp('https://www\\.gstatic\\.com/firebasejs/[^/]+/firebase-' + lib + '-compat\\.js'), r => r.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(raiz, 'node_modules/firebase/firebase-' + lib + '-compat.js'), 'utf8') }));
     await page.route(/\/js\/firebase-config\.js/, async r => {
@@ -83,6 +83,14 @@ const CAMERA_FALSA = () => {
       await page.waitForFunction(id => (document.querySelector('#form-area') || {}).innerText && document.querySelector('#form-area').innerText.includes(id), ids.registro, { timeout: 8000 });
       const diagTxt = await page.evaluate(() => document.querySelector('.scan-diag').textContent);
       assert(/decodificado.*getPacote:inicio.*getPacote:ok.*formulario/.test(diagTxt), 'diagnostico: ' + diagTxt);
+      for (const id of [ids.registro, ids.dev, ids.registro]) {
+        const antes = await page.evaluate(() => window.__scanLog.filter(r => r.etapas.some(e => e.s === 'formulario')).length);
+        await page.waitForSelector('#scanner-mount button:has-text("Ligar câmera")', { timeout: 8000 });
+        await camera(id);
+        await page.waitForFunction(n => window.__scanLog.filter(r => r.etapas.some(e => e.s === 'formulario')).length > n, antes, { timeout: 8000 });
+      }
+      const lp = await page.evaluate(() => (firebase.firestore()._delegate || firebase.firestore())._settings.experimentalForceLongPolling);
+      assert(lp === true, 'long polling nao forcado');
     });
     await passo('Registro Fisico: pacote inexistente mostra o dialogo de confirmacao', async () => {
       await page.evaluate(() => { location.hash = 'dashboard'; });

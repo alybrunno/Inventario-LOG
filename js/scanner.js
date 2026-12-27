@@ -42,7 +42,7 @@
   function pintar() {
     if (!diag.painel || !diag.painel.isConnected) return;
     const linhas = diag.log.slice(-3).map(r => r.hora + ' ' + r.code + ' [' + r.origem + '] ' + r.etapas.map(e => e.s + (e.i ? '(' + e.i + ')' : '') + ' ' + e.ms + 'ms').join(' > '));
-    diag.painel.textContent = 'Diagnóstico v1.0.1\n' + linhas.join('\n') + '\n' + transporte();
+    diag.painel.textContent = 'Diagnóstico v1.0.2\n' + linhas.join('\n') + '\n' + transporte();
   }
   function novoRegistro(code, origem) {
     const r = { code: code || '?', origem, t0: performance.now(), hora: new Date().toTimeString().slice(0, 8), etapas: [] };

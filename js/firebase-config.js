@@ -21,6 +21,8 @@ firebase.initializeApp(firebaseConfig);
 
 const auth = firebase.auth();
 const db = firebase.firestore();
+// Long polling forcado: o canal padrao trava no WebKit/iOS apos a 1a leitura (evidencia v1.0.1).
+db.settings({ experimentalForceLongPolling: true, experimentalAutoDetectLongPolling: false, merge: true });
 
 // Persistência local da sessão
 auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});

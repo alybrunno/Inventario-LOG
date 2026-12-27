@@ -10,6 +10,10 @@ Tudo abaixo é feito **por você**, depois de revisar a branch `seguranca-previa
 
 ## Passos (sem tirar o site do ar)
 
+0. **Pré-requisitos (antes de qualquer publicação)**:
+   - Confirme no Console (Authentication > Settings) que o **sign-up de contas está desligado** e a proteção contra enumeração de e-mails ativa (já feito); contas novas só pelo Console.
+   - No Firestore, abra **todos** os docs de `usuarios/{uid}` (incluindo o supervisor) e confirme que o campo `ativo` **existe e é boolean `true`** (não string `"true"`, nem ausente). As regras exigem `ativo == true`; quem falhar nisso perde o acesso assim que as regras forem publicadas. Confirme também ao menos um supervisor ativo.
+   - **Não faça push da `main` antes de trocar a Source do Pages** (passo 4): sem isso o Pages publicaria o repositório inteiro como está.
 1. **Revise e mescle** `seguranca-previa` em `main` (ainda sem fazer push).
 2. **Publique as regras primeiro** (o site atual continua funcionando, pois o app já respeita operador/supervisor):
    - Antes: confirme no Console que **todas as contas existentes têm doc em `usuarios/{uid}` com `ativo: true`** e que ao menos um supervisor ativo existe. Quem não tiver doc ou estiver `ativo:false` perde o acesso no momento da publicação das regras.

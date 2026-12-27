@@ -107,7 +107,7 @@ async function criarConta(email, senha) {
       const rotas = ['dashboard', 'importar', 'registro', 'segunda-tentativa', 'ambulancia', 'roteirizador', 'devolucoes', 'lote', 'historicos', 'usuarios', 'gerenciamento'];
       for (const rota of rotas) {
         await page.evaluate(r => { location.hash = r; }, rota);
-        await page.waitForTimeout(700);
+        await page.waitForFunction(() => (document.querySelector("#view-app, main, #app-content, #page-container") || document.body).innerText.trim().length > 20, null, { timeout: 10000 });
         const vazio = await page.evaluate(() => (document.querySelector('#view-app, main, #app-content, #page-container') || document.body).innerText.trim().length);
         assert(vazio > 20, 'rota ' + rota + ' vazia');
       }
@@ -126,7 +126,7 @@ async function criarConta(email, senha) {
       await aguardarLogin(page, erros);
       assert.equal(await page.evaluate(() => Auth.current().perfil), 'operador'); ok('operador: login');
       for (const rota of ['dashboard', 'importar', 'registro', 'segunda-tentativa', 'ambulancia', 'roteirizador', 'devolucoes', 'lote', 'historicos']) {
-        await page.evaluate(r => { location.hash = r; }, rota); await page.waitForTimeout(600);
+        await page.evaluate(r => { location.hash = r; }, rota); await page.waitForFunction(() => document.body.innerText.trim().length > 20, null, { timeout: 10000 });
       }
       ok('operador: rotas diarias renderizam');
       const fluxo = await page.evaluate(async () => {
@@ -164,7 +164,7 @@ async function criarConta(email, senha) {
     // 4) Desativado: sem acesso
     {
       const { page, ctx } = await sessao(contas.off);
-      await page.waitForTimeout(2500);
+      await page.waitForFunction(() => !(window.Auth && Auth.current && Auth.current()), null, { timeout: 10000 }).catch(() => {});
       const logado = await page.evaluate(() => !!(window.Auth && Auth.current && Auth.current()));
       const leitura = await page.evaluate(async () => { try { await fb.db.collection('pacotes').limit(1).get(); return 'PERMITIDO'; } catch (e) { return e.code; } });
       assert.equal(leitura, 'permission-denied');

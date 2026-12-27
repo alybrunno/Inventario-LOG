@@ -24,9 +24,9 @@ const USUARIOS = {
   offsup: { uid: 'offsup', nome: 'Supervisor Desativado', email: 'offsup@teste.local', perfil: 'supervisor', ativo: false }
 };
 
-function carregarApp(uid) {
+function carregarApp(uid, email) {
   const usuario = USUARIOS[uid] || { uid, nome: uid, email: uid + '@teste.local', perfil: 'operador', ativo: true };
-  const db = env.authenticatedContext(uid).firestore();
+  const db = env.authenticatedContext(uid, { email: email || usuario.email }).firestore();
   const noop = () => {};
   // Roda no mesmo realm do Node (runInThisContext): os objetos criados pelo app precisam ser
   // Object comuns para o SDK do Firestore. Cada chamada recarrega os scripts com o db do usuário.
@@ -112,12 +112,16 @@ describe('2. Escalonamento de privilégio em usuarios', () => {
     await negado(db.doc('usuarios/op').delete(), 'apagar o próprio doc');
   });
   test('create do próprio doc: só operador ativo com os campos do ensureUsuario', async () => {
-    const db = env.authenticatedContext('novo-sup').firestore();
+    const db = env.authenticatedContext('novo-sup', { email: 'n@x.com' }).firestore();
     const base = { uid: 'novo-sup', nome: 'Novo', email: 'n@x.com', perfil: 'operador', ativo: true, nome_auto: true };
     await negado(db.doc('usuarios/novo-sup').set({ ...base, perfil: 'supervisor' }), 'create como supervisor');
     await negado(db.doc('usuarios/novo-sup').set({ ...base, ativo: false }), 'create com ativo false');
     await negado(db.doc('usuarios/novo-sup').set({ ...base, extra: 1 }), 'create com campo extra');
     await negado(db.doc('usuarios/novo-sup').set({ ...base, uid: 'outro' }), 'create com uid diferente');
+    await negado(db.doc('usuarios/novo-sup').set({ ...base, email: 'outro@x.com' }), 'create com e-mail diferente do token');
+    await negado(env.authenticatedContext('novo-sup').firestore().doc('usuarios/novo-sup').set(base), 'create com e-mail sem token.email');
+    await permitido(env.authenticatedContext('sem-mail').firestore().doc('usuarios/sem-mail').set({ ...base, uid: 'sem-mail', email: '' }), 'create sem e-mail no token com email vazio');
+    await env.withSecurityRulesDisabled(async ctx => { await ctx.firestore().doc('usuarios/sem-mail').delete(); });
     await negado(env.authenticatedContext('outra-pessoa').firestore().doc('usuarios/novo-sup').set(base), 'create doc de outro uid');
     await negado(env.unauthenticatedContext().firestore().doc('usuarios/novo-sup').set(base), 'create sem login');
     await permitido(db.doc('usuarios/novo-sup').set(base), 'create como operador ativo (ensureUsuario)');
@@ -125,7 +129,7 @@ describe('2. Escalonamento de privilégio em usuarios', () => {
     assert.equal(lido.data().perfil, 'operador');
   });
   test('DB.ensureUsuario real: conta nova vira operador; conta existente é só lida', async () => {
-    const { DB } = carregarApp('conta-nova');
+    const { DB } = carregarApp('conta-nova', 'nova@x.com');
     const criado = await permitido(DB.ensureUsuario({ uid: 'conta-nova', email: 'nova@x.com', displayName: null }), 'ensureUsuario novo');
     assert.equal(criado.perfil, 'operador'); assert.equal(criado.ativo, true);
     const existente = await permitido(carregarApp('sup').DB.ensureUsuario({ uid: 'sup', email: 'sup@teste.local' }), 'ensureUsuario existente');
@@ -134,6 +138,10 @@ describe('2. Escalonamento de privilégio em usuarios', () => {
   test('operador ativo altera só nome/nome_auto do próprio doc (app.js:394)', async () => {
     const { DB } = carregarApp('op');
     await permitido(DB.updateUsuario('op', { nome: 'Operador Teste Completo', nome_auto: false }), 'updateUsuario nome');
+    await negado(DB.updateUsuario('op', { nome: 'x'.repeat(121) }), 'nome com 121 caracteres');
+    await negado(DB.updateUsuario('op', { nome: 123 }), 'nome não string');
+    await permitido(DB.updateUsuario('op', { nome: 'x'.repeat(120) }), 'nome com 120 caracteres');
+    await permitido(DB.updateUsuario('op', { nome: 'Operador Teste Completo' }), 'restaura nome');
   });
   test('supervisor gerencia usuários: lista, ativa/desativa, muda perfil, edita nome', async () => {
     const { DB } = carregarApp('sup');

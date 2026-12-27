@@ -630,12 +630,22 @@
     await col.usuarios().doc(uidKey).set(data, { merge: true });
   }
 
+  async function comRetry(fn) {
+    for (let i = 0; ; i++) {
+      try { return await fn(); }
+      catch (e) {
+        if (!e || e.code !== 'unavailable' || i >= 2) throw e;
+        await new Promise(res => setTimeout(res, 400 * (i + 1)));
+      }
+    }
+  }
+
   async function ensureUsuario(user) {
     // Se o doc do usuário não existe, cria como operador por padrão.
     const ref = col.usuarios().doc(user.uid);
     let snap;
     try {
-      snap = await ref.get();
+      snap = await comRetry(() => ref.get());
     } catch (e) {
       console.error('[DB.ensureUsuario] falha ao ler o perfil do usuário:', e && e.code);
       throw e;
@@ -653,7 +663,7 @@
         nome_auto: !user.displayName
       };
       try {
-        await ref.set(novo);
+        await comRetry(() => ref.set(novo));
       } catch (e) {
         console.error('[DB.ensureUsuario] falha ao criar o perfil do usuário:', e && e.code);
         throw e;

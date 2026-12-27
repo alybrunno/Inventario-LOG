@@ -35,10 +35,12 @@ service cloud.firestore {
         && request.resource.data.perfil == 'operador'
         && request.resource.data.ativo == true
         && request.resource.data.nome is string
-        && request.resource.data.email is string;
+        && (request.resource.data.email == request.auth.token.get('email', '')
+            || (request.resource.data.email == null && request.auth.token.get('email', null) == null));
       allow update: if sup()
         || (signed() && request.auth.uid == uid && ativo()
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nome', 'nome_auto']));
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nome', 'nome_auto'])
+            && request.resource.data.nome is string && request.resource.data.nome.size() <= 120);
       allow delete: if sup();
     }
 

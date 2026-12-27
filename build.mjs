@@ -1,6 +1,6 @@
 // Build de publicação: minifica cada JS/CSS individualmente (sem bundle, sem renomear globais,
 // sem sourcemap, sem comentários), mantém a ordem dos scripts e troca ?v= por hash do conteúdo.
-// Saída: dist/ apenas com index.html, css/, js/ e os assets realmente referenciados.
+// Saída: dist/ com index.html, manifest, css/, js/ e os assets realmente referenciados.
 // Uso: npm run build
 import fs from 'node:fs';
 import path from 'node:path';
@@ -45,6 +45,14 @@ const ordem = [...html.matchAll(padrao)].map(m => m[2]);
 for (const rel of ordem) if (!referenciados.has(rel)) referenciados.set(rel, await minificar(rel));
 
 for (const m of html.matchAll(/assets\/[A-Za-z0-9_.\-]+\.(?:png|jpe?g|svg|webp|gif|ico)/g)) assets.add(m[0]);
+
+const manifestNome = 'manifest.webmanifest';
+const manifest = JSON.parse(fs.readFileSync(path.join(raiz, manifestNome), 'utf8'));
+for (const icon of manifest.icons || []) {
+  if (!/^assets\/[A-Za-z0-9_.-]+\.(?:png|jpe?g|svg|webp|gif|ico)$/.test(icon.src)) throw new Error('Ícone inválido no manifest: ' + icon.src);
+  assets.add(icon.src);
+}
+fs.copyFileSync(path.join(raiz, manifestNome), path.join(dist, manifestNome));
 
 let saidaHtml = html
   .replace(padrao, (_, attr, rel) => `${attr}="${rel}?v=${referenciados.get(rel)}"`)

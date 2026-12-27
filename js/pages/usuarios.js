@@ -14,7 +14,7 @@
     container.innerHTML = `
       <h2 class="page-title">Usuários</h2>
       <div class="card">
-        <div class="table-wrap">
+        <div class="table-wrap usuarios-table">
           <table>
             <thead><tr>
               <th>Nome</th><th>Email</th><th>Perfil</th><th>Status</th><th>Ações</th>

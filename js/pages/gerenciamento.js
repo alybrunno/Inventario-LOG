@@ -37,6 +37,15 @@
       <p class="muted">Ações destrutivas e irreversíveis. Selecione exatamente o que deseja apagar — cada operação pede confirmação.</p>
 
       <div class="card">
+        <h3>Apagar pacote por ID</h3>
+        <form id="ger-id-form" class="row" style="gap:.8rem;align-items:flex-end">
+          <label style="flex:1">ID do pacote<input type="text" id="ger-id" autocomplete="off" /></label>
+          <button class="btn btn-danger" type="submit">Buscar ID</button>
+        </form>
+        <div id="ger-id-resultado" aria-live="polite"></div>
+      </div>
+
+      <div class="card">
         <h3>🗑 Apagar pacotes por status</h3>
         <p class="muted small">Abre a lista de pacotes do status escolhido para você selecionar quais apagar.</p>
         <div class="row-actions" style="display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.6rem">
@@ -95,6 +104,10 @@
       </div>
     `;
 
+    $('#ger-id-form', container).addEventListener('submit', e => {
+      e.preventDefault();
+      buscarPorId(container);
+    });
     container.querySelectorAll('[data-status]').forEach(btn => {
       btn.addEventListener('click', () => abrirPorStatus(btn.getAttribute('data-status')));
     });
@@ -106,6 +119,42 @@
   function operadorInfo() {
     const u = Auth.current();
     return { operador: u ? u.uid : null, operador_nome: u ? u.nome : null };
+  }
+
+  async function buscarPorId(container) {
+    if (!Auth.requireDelete()) return;
+    const form = $('#ger-id-form', container);
+    const botao = $('button', form);
+    const resultado = $('#ger-id-resultado', container);
+    if (botao.disabled) return;
+    const id = U.normalizeId($('#ger-id', form).value);
+    resultado.replaceChildren();
+    if (!id || id.includes('/')) { toast('Informe um ID de pacote válido.', 'warn'); return; }
+    botao.disabled = true;
+    try {
+      const pacote = await DB.getPacote(id);
+      if (!pacote) { resultado.textContent = 'Pacote não encontrado.'; return; }
+      const texto = el('p', { class: 'muted small' });
+      texto.textContent = `Pacote encontrado: ${id}`;
+      const apagar = el('button', { type: 'button', class: 'btn btn-danger btn-sm' }, 'Apagar este pacote');
+      resultado.append(texto, apagar);
+      apagar.addEventListener('click', async () => {
+        if (apagar.disabled || !Auth.requireDelete()) return;
+        apagar.disabled = true;
+        botao.disabled = true;
+        try {
+          const confirmado = await confirmDialog(`Apagar somente o pacote ${id}? Esta ação é irreversível.`, { title: 'Confirmar exclusão', danger: true });
+          if (!confirmado || !Auth.requireDelete()) return;
+          await DB.deletePacotesByIds([id]);
+          resultado.replaceChildren();
+          toast(`Pacote ${id} apagado.`, 'ok');
+        } catch (erro) {
+          toast('Erro ao apagar pacote: ' + (erro.code || erro.message || erro), 'error');
+        } finally { apagar.disabled = false; botao.disabled = false; }
+      });
+    } catch (erro) {
+      toast('Erro ao buscar pacote: ' + (erro.code || erro.message || erro), 'error');
+    } finally { botao.disabled = false; }
   }
 
   // ---------- Seleção de pacotes ----------

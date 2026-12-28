@@ -253,15 +253,29 @@
     return detalhado ? { apagados, mantidos } : apagados;
   }
 
+  function protegerOcorrenciaFaltante() {
+    let inicial;
+    return dados => {
+      const tempo = dados && dados.pacote_faltante_em;
+      const atual = dados && dados.pacote_faltante === true
+        ? JSON.stringify([dados.pacote_faltante_ambulancia_id || null, tempo ? [tempo.seconds, tempo.nanoseconds] : null])
+        : null;
+      if (inicial === undefined) inicial = atual;
+      else if (atual !== null && atual !== inicial) throw new Error('Uma nova ocorrência de falta foi registrada; atualize o pacote e tente novamente.');
+    };
+  }
+
   // Atualiza status + registra histórico (transição auditada — RN-13)
   async function setStatus(pacote, novoStatus, { operador, tipo = 'atualizacao_lote', detalhes = {}, extra = {} }) {
     await verificarDevolucaoLegada([pacote.id], tipo === 'devolucao' ? detalhes.devolucao_id : null);
     const ref = col.pacotes().doc(normalizeId(pacote.id));
     const operadorNome = window.Auth && Auth.current() ? Auth.current().nome : null;
     const eventoRef = col.historico().doc();
+    const protegerFaltante = protegerOcorrenciaFaltante();
     await db.runTransaction(async transaction => {
       const snap = await transaction.get(ref);
       if (!snap.exists) throw new Error('Pacote não encontrado: ' + pacote.id);
+      if (novoStatus === STATUS.ENTREGUE) protegerFaltante(snap.data());
       if (tipo === 'devolucao') {
         const grupo = await transaction.get(col.devolucoes().doc(detalhes.devolucao_id));
         if (!grupo.exists || grupo.data().tipo === 'ambulancia' || grupo.data().status !== 'aberta' || !(grupo.data().pacotes || []).map(normalizeId).includes(normalizeId(pacote.id))) throw new Error('Devolução ou composição alterada; atualize a conferência.');
@@ -274,11 +288,13 @@
       }
       if (tipo === 'devolucao' && snap.data().reserva_ativa && novoStatus !== STATUS.AGUARDANDO_DEV && snap.data().status !== STATUS.AGUARDANDO_DEV) throw new Error('Status do pacote reservado foi alterado; conferência interrompida.');
       if (tipo === 'devolucao' && snap.data().reserva_ativa && novoStatus !== STATUS.AGUARDANDO_DEV) extra.reserva_ativa = null;
-      transaction.set(ref, { status: novoStatus, ...extra, atualizado_em: now() }, { merge: true });
+      const faltanteAnterior = novoStatus === STATUS.ENTREGUE && snap.data().pacote_faltante === true ? snap.data() : null;
+      const recuperacao = faltanteAnterior ? { recuperacao_faltante: true, faltante_ambulancia_id: faltanteAnterior.pacote_faltante_ambulancia_id || null, faltante_em: faltanteAnterior.pacote_faltante_em || null } : {};
+      transaction.set(ref, { status: novoStatus, ...extra, ...(faltanteAnterior ? { pacote_faltante: false } : {}), atualizado_em: now() }, { merge: true });
       transaction.set(eventoRef, {
         tipo, id_pacote: pacote.id, status_anterior: snap.data().status || null,
         status_novo: novoStatus, operador: operador || null, operador_nome: operadorNome,
-        data_hora: now(), detalhes
+        data_hora: now(), detalhes: { ...detalhes, ...recuperacao }
       });
     });
   }
@@ -297,6 +313,7 @@
     const ref = col.pacotes().doc(normalizeId(id));
     const eventoRef = col.historico().doc();
     const comprovanteRef = comprovante.id ? col.comprovantes().doc(comprovante.id) : col.comprovantes().doc();
+    const protegerFaltante = protegerOcorrenciaFaltante();
     return db.runTransaction(async transaction => {
       const anterior = await transaction.get(comprovanteRef);
       if (anterior.exists) {
@@ -305,11 +322,14 @@
         return { cidade: salvo.cidade || null, tentativa_numero: salvo.tentativa_numero ?? null, precisa_devolucao: salvo.precisa_devolucao === true, status: salvo.status_novo || STATUS.NO_PISO };
       }
       const snap = await transaction.get(ref);
+      protegerFaltante(snap.exists ? snap.data() : null);
       if (snap.exists) verificarReserva(snap.data());
       const statusExistente = snap.exists && snap.data().status;
       const statusAnterior = statusExistente || statusInformado;
       if (!statusExistente && (!statusInformado || !Object.values(STATUS).includes(statusInformado) || statusInformado === STATUS.NO_PISO)) throw new Error('Informe um status anterior válido antes de registrar.');
       const dados = { ...extra, atualizado_em: now() };
+      const faltanteAnterior = snap.exists && snap.data().pacote_faltante === true ? snap.data() : null;
+      if (faltanteAnterior) dados.pacote_faltante = false;
       if (snap.exists) delete dados.data_rota;
       const cidadeInformada = typeof dados.cidade === 'string' ? dados.cidade.trim() : '';
       const cidadeRegistrada = cidadeInformada || (snap.exists && snap.data().cidade) || null;
@@ -327,7 +347,7 @@
         status_anterior: statusAnterior,
         status_novo: dados.status || null, operador: operador ? operador.uid : null,
         operador_nome: operador ? operador.nome : null, data_hora: now(),
-        detalhes: { motivo_sistematico: dados.motivo_sistematico, motivo_real: dados.motivo_real, motorista: dados.motorista, cidade: cidadeRegistrada, tentativa_reversao: dados.tentativa_reversao, tentativa_numero: snap.exists ? (snap.data().tentativa_numero ?? null) : null, ...(snap.exists && (snap.data().transportadora || null) !== dados.transportadora ? { transportadora_anterior: snap.data().transportadora || null, transportadora_nova: dados.transportadora } : {}), ...(precisaDevolucao ? { precisa_devolucao: true, precisa_devolucao_em: dados.precisa_devolucao_em } : {}) }
+        detalhes: { motivo_sistematico: dados.motivo_sistematico, motivo_real: dados.motivo_real, motorista: dados.motorista, cidade: cidadeRegistrada, tentativa_reversao: dados.tentativa_reversao, tentativa_numero: snap.exists ? (snap.data().tentativa_numero ?? null) : null, ...(snap.exists && (snap.data().transportadora || null) !== dados.transportadora ? { transportadora_anterior: snap.data().transportadora || null, transportadora_nova: dados.transportadora } : {}), ...(precisaDevolucao ? { precisa_devolucao: true, precisa_devolucao_em: dados.precisa_devolucao_em } : {}), ...(faltanteAnterior ? { recuperacao_faltante: true, faltante_ambulancia_id: faltanteAnterior.pacote_faltante_ambulancia_id || null, faltante_em: faltanteAnterior.pacote_faltante_em || null } : {}) }
       });
       transaction.set(comprovanteRef, {
         tipo: 'insucesso_registro', sessao_id: comprovante.sessao_id || comprovanteRef.id,

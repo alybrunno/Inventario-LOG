@@ -20,7 +20,7 @@
       const grupo = grupos.get(chave);
       if (instante(doc.emitido_em) && (!instante(grupo.dataHora) || instante(doc.emitido_em) < instante(grupo.dataHora))) grupo.dataHora = doc.emitido_em;
       const pacotes = Array.isArray(doc.pacotes) ? doc.pacotes : doc.id_pacote ? [doc.id_pacote] : [];
-      pacotes.forEach(p => grupo.pacotes.push(typeof p === 'object' && p !== null ? { id: p.id || p.id_pacote || '', motivo_real: p.motivo_real || '', transportadora: p.transportadora || doc.transportadora || '' } : { id: String(p), motivo_real: doc.motivo_real || '', transportadora: doc.transportadora || '' }));
+      pacotes.forEach(p => grupo.pacotes.push(typeof p === 'object' && p !== null ? { id: p.id || p.id_pacote || '', transportadora: p.transportadora || doc.transportadora || '' } : { id: String(p), transportadora: doc.transportadora || '' }));
     });
     return [...grupos.values()].sort((a, b) => instante(b.dataHora) - instante(a.dataHora) || String(a.id).localeCompare(String(b.id)));
   }
@@ -229,7 +229,6 @@
         <td>${escapeHtml(p.id)}</td>
         <td>${fmtDate(p.data_rota)}</td>
         <td>${escapeHtml(p.motivo_sistematico || '—')}</td>
-        <td>${escapeHtml(p.motivo_real || '—')}</td>
         <td>${escapeHtml(p.transportadora || '—')}</td>
       </tr>`).join('');
 
@@ -250,8 +249,8 @@
           <div><b>Total de pacotes:</b> ${data.pacotes.length}</div>
         </div>
         <table class="a4-table">
-          <colgroup><col style="width:27%"><col style="width:14%"><col style="width:19%"><col style="width:20%"><col style="width:20%"></colgroup>
-          <thead><tr><th>ID Pacote</th><th>Data Rota</th><th>Motivo Sist.</th><th>Motivo Real</th><th>Transp.</th></tr></thead>
+          <colgroup><col style="width:30%"><col style="width:16%"><col style="width:30%"><col style="width:24%"></colgroup>
+          <thead><tr><th>ID Pacote</th><th>Data Rota</th><th>Motivo Sist.</th><th>Transp.</th></tr></thead>
           <tbody>${rows}</tbody>
         </table>
         <div class="a4-sign">
@@ -358,16 +357,16 @@
     meta.forEach((m, i) => doc.text(m, M + (i % 2) * 270, y + Math.floor(i / 2) * 15));
     y += 15 * Math.ceil(meta.length / 2) + 12;
 
-    const headers = ['ID Pacote', 'Data Rota', 'Motivo Sist.', 'Motivo Real', 'Transp.'];
-    const colX = [M, M + 150, M + 225, M + 330, M + 440];
-    const colW = [150, 75, 105, 110, 115];
+    const headers = ['ID Pacote', 'Data Rota', 'Motivo Sist.', 'Transp.'];
+    const colX = [M, M + 155, M + 240, M + 395];
+    const colW = [155, 85, 155, 120];
     doc.setFillColor(238, 242, 248); doc.rect(M, y - 11, 515, 18, 'F');
     doc.setFont('helvetica', 'bold');
     headers.forEach((h, i) => doc.text(h, colX[i] + 3, y + 1));
     doc.setFont('helvetica', 'normal'); y += 18;
 
     data.pacotes.forEach(p => {
-      const cells = [p.id, fmtDate(p.data_rota), p.motivo_sistematico || '—', p.motivo_real || '—', p.transportadora || '—'];
+      const cells = [p.id, fmtDate(p.data_rota), p.motivo_sistematico || '—', p.transportadora || '—'];
       let maxLines = 1;
       const wrapped = cells.map((c, i) => {
         const lines = doc.splitTextToSize(String(c), colW[i] - 6);

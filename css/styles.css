@@ -845,3 +845,20 @@ MIT License, Copyright (c) Harsha2lucky
   #print-area, #print-area * { visibility: visible; }
   #print-area { position: absolute; left: 0; top: 0; width: 100%; }
 }
+
+.recebimento { max-width: 1180px; margin: auto; }
+.recebimento-indice { color: var(--c-primary-2); font-size: .68rem; font-weight: 800; letter-spacing: .09em; margin-bottom: .35rem; }
+.recebimento-campos { display: grid; grid-template-columns: 1.45fr 1fr 1fr .9fr; gap: .75rem; }
+.recebimento-campos label { min-width: 0; }
+.recebimento-contadores { display: grid; grid-template-columns: repeat(4, 1fr); gap: .6rem; margin-top: 1rem; }
+.recebimento-contadores > div, .recebimento-item { border: 1px solid var(--c-border); border-radius: 12px; padding: .7rem; }
+.recebimento-contadores b, .recebimento-contadores small { display: block; }
+.recebimento-contadores b { font-size: 1.25rem; }
+.recebimento-contadores small { color: var(--c-muted); }
+.recebimento-lista { display: grid; gap: .5rem; max-height: 470px; overflow: auto; }
+.recebimento-item { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(180px, 1.5fr) auto; gap: .6rem; align-items: center; font-size: .8rem; }
+.recebimento-item b { color: var(--c-primary-2); }
+.recebimento-motoristas { display: grid; grid-template-columns: 1.35fr .8fr; gap: 1rem; }
+.recebimento-motorista { display: flex; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--c-border); padding: .7rem; }
+@media (max-width: 900px) { .recebimento-campos { grid-template-columns: repeat(2, minmax(0, 1fr)); } .recebimento-motoristas { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .recebimento-campos { grid-template-columns: 1fr; } .recebimento-contadores { grid-template-columns: repeat(2, 1fr); } .recebimento-item { grid-template-columns: 1fr auto; } .recebimento-item span { grid-column: 1 / -1; grid-row: 2; } .recebimento-item b { grid-column: 2; grid-row: 1; } }

@@ -1,232 +1,210 @@
-/* ============================================================
-   pages/registro.js — Fluxo 2: Registro Físico (conferência)
-   ============================================================ */
 (function () {
-  const { el, $, toast, beep, statusBadge, escapeHtml, confirmDialog, extrairIdRegistro } = window.U;
-  const S = window.U.STATUS;
-  const CIDADES = [
-    'Agrestina', 'Altinho', 'Ameixas', 'Barra de Guabiraba', 'Bezerros', 'Belo Jardim',
-    'Bonito', 'Cachoeira Seca', 'Cachoeirinha', 'Camocim', 'Caruaru', 'Chã Grande',
-    'Cruzes', 'Cupira', 'Gravatá', 'Jurema', 'Lagoa dos Gatos', 'Panelas', 'Pelada',
-    'Queimadas', 'Rafael', 'Riacho das Almas', 'Sairé', 'São Caitano', 'São Joaquim',
-    'Sapucarana', 'Serra do Vento'
-  ];
+  const { $, toast, beep, escapeHtml, confirmDialog, extrairIdRegistro } = window.U;
+  const CIDADES = ['Agrestina', 'Altinho', 'Ameixas', 'Barra de Guabiraba', 'Bezerros', 'Belo Jardim', 'Bonito', 'Cachoeira Seca', 'Cachoeirinha', 'Camocim', 'Caruaru', 'Chã Grande', 'Cruzes', 'Cupira', 'Gravatá', 'Jurema', 'Lagoa dos Gatos', 'Panelas', 'Pelada', 'Queimadas', 'Rafael', 'Riacho das Almas', 'Sairé', 'São Caitano', 'São Joaquim', 'Sapucarana', 'Serra do Vento'];
+  let lote = null;
+  let ocupado = false;
+  let motoristas = [];
+  const idAba = U.uid('aba');
+  const chave = () => 'inventariolog:lote:' + Auth.current().uid;
+  function combinar(atual, salvo) {
+    if (!salvo || salvo.sessao_id !== atual.sessao_id) return;
+    const preparar = valor => {
+      valor.leituras.forEach((item, indice) => {
+        if (!item.leitura_id) item.leitura_id = item.tipo === 'pendente' && valor.pendente && valor.pendente.id === item.id ? (valor.pendente.comprovante.leitura_id ||= DB.novoIdComprovante()) : `legado_${indice}`;
+      });
+      valor.pendencias ||= {};
+      if (valor.pendente) valor.pendencias[valor.pendente.comprovante.leitura_id] = valor.pendente;
+    };
+    preparar(atual); preparar(salvo);
+    const linhas = new Map(salvo.leituras.map(item => [item.leitura_id, item]));
+    atual.leituras.forEach(item => {
+      const anterior = linhas.get(item.leitura_id);
+      if (!anterior || anterior.tipo === 'pendente' || item.tipo !== 'pendente') linhas.set(item.leitura_id, item);
+    });
+    atual.leituras = [...linhas.values()];
+    atual.pendencias = { ...salvo.pendencias, ...atual.pendencias };
+    atual.leituras.filter(item => item.tipo !== 'pendente').forEach(item => delete atual.pendencias[item.leitura_id]);
+    if (!atual.pendente || !atual.pendencias[atual.pendente.comprovante.leitura_id]) atual.pendente = Object.values(atual.pendencias)[0] || null;
+  }
+  function combinarArmazenado(valor) {
+    const chaveLocal = 'inventariolog:lote:' + valor.usuario;
+    combinar(valor, valor);
+    combinar(valor, JSON.parse(localStorage.getItem(chaveLocal) || 'null'));
+    const prefixo = chaveLocal + ':aba:' + valor.sessao_id + ':';
+    for (let indice = 0; indice < localStorage.length; indice++) {
+      const nome = localStorage.key(indice);
+      if (nome && nome.startsWith(prefixo)) combinar(valor, JSON.parse(localStorage.getItem(nome) || 'null'));
+    }
+  }
+  const salvarLocal = (valor = lote) => {
+    const chaveLocal = 'inventariolog:lote:' + valor.usuario;
+    combinarArmazenado(valor);
+    const dados = JSON.stringify(valor);
+    localStorage.setItem(chaveLocal + ':aba:' + valor.sessao_id + ':' + idAba, dados);
+  };
 
-  let sessao = []; // pacotes conferidos nesta sessão: {id, motivo_real, motorista}
-  let sessaoId;
-  let salvando = false;
-  let leituraAtual = 0;
+  function recuperarLote() {
+    const chaveLocal = chave();
+    const principal = JSON.parse(localStorage.getItem(chaveLocal) || 'null');
+    const sessoes = new Map();
+    if (principal) sessoes.set(principal.sessao_id, principal);
+    const prefixo = chaveLocal + ':aba:';
+    for (let indice = 0; indice < localStorage.length; indice++) {
+      const nome = localStorage.key(indice);
+      if (!nome || !nome.startsWith(prefixo)) continue;
+      const salvo = JSON.parse(localStorage.getItem(nome) || 'null');
+      if (!salvo || salvo.usuario !== Auth.current().uid || !salvo.sessao_id) continue;
+      if (sessoes.has(salvo.sessao_id)) combinar(sessoes.get(salvo.sessao_id), salvo);
+      else sessoes.set(salvo.sessao_id, salvo);
+    }
+    const pendente = [...sessoes.values()].find(valor => valor.pendente && (!principal || valor.sessao_id !== principal.sessao_id));
+    if (pendente) return pendente;
+    const atual = principal && sessoes.get(principal.sessao_id);
+    return atual && (atual.pendente || !localStorage.getItem(chaveLocal + ':encerrado:' + atual.sessao_id)) ? atual : null;
+  }
 
   async function render(container) {
-    sessao = [];
-    sessaoId = DB.novoIdComprovante();
-    container.innerHTML = `
-      <h2 class="page-title">Registro Físico (Conferência)</h2>
-      <div class="row">
-        <div class="card">
-          <h3>Bipar pacote</h3>
-          <div id="scanner-mount"></div>
-        </div>
-        <div class="card" id="form-card">
-          <h3>Dados do pacote</h3>
-          <div id="form-area"><p class="empty">Bipe um pacote para começar.</p></div>
-        </div>
-      </div>
-      <div class="card">
-        <h3>Conferidos nesta sessão <span class="pill-count" id="sess-count">0</span></h3>
-        <div id="sess-list"><p class="empty">Nenhum pacote conferido ainda.</p></div>
-        <p class="muted small">Cada confirmação salva o comprovante automaticamente em Históricos → Comprovantes. Navegar inicia uma nova sessão; comprovantes anteriores permanecem disponíveis.</p>
-        <div class="btn-row">
-          <button class="btn btn-ok" id="gerar-comprovante" disabled>Abrir comprovantes da sessão (Térmico/PNG)</button>
-          <button class="btn btn-ghost" id="nova-sessao">Iniciar nova sessão</button>
-        </div>
-      </div>
-    `;
-
-    Scanner.mount($('#scanner-mount', container), (id, isCurrent, signal, startSaving, aguardarDecisao) => onScan(id, container, isCurrent, signal, aguardarDecisao));
-    $('#gerar-comprovante', container).addEventListener('click', () => gerarComprovante(container));
-    $('#nova-sessao', container).addEventListener('click', () => {
-      if (salvando) { toast('Aguarde a confirmação em andamento.', 'warn'); return; }
-      leituraAtual++;
-      sessao = []; sessaoId = DB.novoIdComprovante();
-      $('#form-area', container).innerHTML = '<p class="empty">Bipe um pacote para começar.</p>';
-      renderSessao(container);
-      toast('Nova sessão iniciada. Comprovantes anteriores estão em Históricos.', 'ok');
-    });
-    renderSessao(container);
+    motoristas = await DB.listMotoristas();
+    if (!ocupado || !lote || lote.usuario !== Auth.current().uid) {
+      try { lote = recuperarLote(); } catch (_) { lote = null; }
+    }
+    if (lote) combinarArmazenado(lote);
+    desenhar(container);
   }
 
-  async function onScan(id, container, isCurrent, signal, aguardarDecisao) {
-    const leitura = ++leituraAtual;
-    if (salvando) { toast('Aguarde a confirmação em andamento.', 'warn'); return; }
-    id = extrairIdRegistro(id);
-    if (!id) { beep(false); toast('Informe um ID com pelo menos 11 dígitos numéricos.', 'warn'); return; }
-    let pacote;
-    try { pacote = await Scanner.medir('getPacote', DB.getPacote(id)); }
-    catch (error) {
-      console.error('Falha ao consultar pacote:', error && (error.code || error.name));
-      if (isCurrent()) toast('Não foi possível consultar o pacote. Verifique a conexão e tente novamente.', 'error', 6000);
+  function desenhar(container) {
+    const ativo = !!lote;
+    const cab = lote && lote.cabecalho || {};
+    const linhas = ativo ? lote.leituras : [];
+    const contar = tipo => linhas.filter(item => item.tipo === tipo).length;
+    container.innerHTML = `<div class="recebimento"><div class="recebimento-cabecalho"><div class="recebimento-indice">RECEBIMENTO · OPERAÇÃO</div><h2 class="page-title">Registro Físico em lote</h2><p class="muted">Configure os dados uma vez e receba os pacotes em sequência.</p></div>
+      <section class="card"><div class="recebimento-indice">01 · IDENTIFICAÇÃO</div><h3>Dados do lote</h3><p class="muted small">Estas informações acompanham os registros deste lote.</p><form id="lote-cabecalho"><div class="recebimento-campos">
+      <label>Motorista <input id="lote-motorista" list="lote-motoristas" placeholder="Busque ou selecione" autocomplete="off" value="${escapeHtml(cab.motorista || '')}" ${ativo ? 'disabled' : 'required'}><datalist id="lote-motoristas">${motoristas.map(nome => `<option value="${escapeHtml(nome)}"></option>`).join('')}</datalist></label>
+      <label>Transportadora <select id="lote-transportadora" ${ativo ? 'disabled' : 'required'}><option value="">Selecione</option>${U.TRANSPORTADORAS.map(nome => `<option ${nome === cab.transportadora ? 'selected' : ''}>${escapeHtml(nome)}</option>`).join('')}</select></label>
+      <label>Cidade <select id="lote-cidade" ${ativo ? 'disabled' : 'required'}><option value="">Selecione</option>${CIDADES.map(nome => `<option ${nome === cab.cidade ? 'selected' : ''}>${escapeHtml(nome)}</option>`).join('')}</select></label>
+      <label>Data da rota <input id="lote-data" type="date" value="${escapeHtml(cab.data_rota || U.todayISO())}" ${ativo ? 'disabled' : 'required'}></label></div>${!motoristas.length ? '<p class="muted" role="status">Peça ao Supervisor para cadastrar motoristas.</p>' : ''}${ativo ? '<p class="muted small">Lote em andamento</p>' : `<div class="btn-row"><button class="btn btn-primary" type="submit" ${motoristas.length ? '' : 'disabled'}>Iniciar lote →</button></div>`}</form></section>
+      <section class="card"><div class="recebimento-indice">02 · LEITURA CONTÍNUA</div><h3>Bipar pacotes</h3><p class="muted small">${ativo ? 'Leia com a câmera ou digite o ID para continuar.' : 'Inicie o lote para habilitar o campo de leitura e a câmera.'}</p>${ativo ? `<div id="scanner-mount"></div><div class="recebimento-contadores"><div><b>${contar('recebido')}</b><small>Recebidos</small></div><div><b>${contar('bloqueado')}</b><small>Bloqueados</small></div><div><b>${contar('repetido')}</b><small>Repetidos</small></div><div><b>${contar('pendente')}</b><small>Aguardando</small></div></div>` : ''}</section>
+      ${ativo ? `<section class="card"><div class="recebimento-indice">ACOMPANHAMENTO DO LOTE</div><h3>Leituras do lote <span class="pill-count">${linhas.length}</span></h3><div class="recebimento-lista">${linhas.length ? linhas.slice().reverse().map(item => `<div class="recebimento-item"><strong>${escapeHtml(item.id)}</strong><span>${escapeHtml(item.descricao || '')}</span><b>${escapeHtml(({ recebido: 'Recebido', bloqueado: 'Bloqueado', repetido: 'Repetido', pendente: 'Aguardando' })[item.tipo])}</b></div>`).join('') : '<p class="empty">Nenhum pacote lido ainda.</p>'}</div><div class="btn-row">${lote.pendente ? '<button class="btn btn-ghost" id="lote-tentar">Tentar novamente leitura pendente</button>' : ''}<button class="btn btn-ghost" id="lote-comprovante" ${contar('recebido') ? '' : 'disabled'}>Abrir comprovante</button><button class="btn btn-primary" id="lote-encerrar">Encerrar lote</button></div></section>` : ''}</div>`;
+    if (!ativo) {
+      $('#lote-cabecalho', container).addEventListener('submit', event => {
+        event.preventDefault();
+        const informado = $('#lote-motorista', container).value;
+        const motorista = motoristas.find(nome => DB.normalizarMotorista(nome) === DB.normalizarMotorista(informado));
+        if (!motorista) { toast('Selecione um motorista cadastrado.', 'warn'); return; }
+        lote = { usuario: Auth.current().uid, sessao_id: DB.novoIdComprovante(), cabecalho: { motorista, transportadora: $('#lote-transportadora', container).value, cidade: $('#lote-cidade', container).value, data_rota: $('#lote-data', container).value }, leituras: [], pendente: null };
+        try {
+          const existente = recuperarLote();
+          if (existente) { lote = existente; desenhar(container); toast('Já existe um lote ou leitura pendente neste aparelho.', 'warn'); return; }
+          salvarLocal();
+          localStorage.setItem(chave(), JSON.stringify(lote));
+        } catch (_) { lote = null; toast('Não foi possível salvar o lote neste aparelho.', 'error'); return; }
+        desenhar(container);
+      });
       return;
     }
-    if (!isCurrent() || leitura !== leituraAtual) return;
-
-    if (!pacote) {
-      beep(false);
-      const ok = await aguardarDecisao(() => confirmDialog(`Pacote ${id} não existe no inventário. Deseja registrar pacote não existente no inventário?`, { title: 'Pacote não encontrado', signal }));
-      if (!ok || !isCurrent() || leitura !== leituraAtual) return;
-      pacote = { id, id_pacote: id, status: null, motivo_sistematico: '', motorista: '', _novo: true };
-    }
-    if (pacote.reserva_ativa) { beep(false); $('#form-area', container).innerHTML = '<p>Pacote reservado em outro grupo. Conclua a conferência antes do registro físico.</p>'; return; }
-    if (U.tentativasRealizadas(pacote) >= 3) beep(false);
-    Scanner.trace('formulario');
-    const info = showForm(container, pacote._novo ? pacote : { ...pacote, _registroFisico: { nome: 'Consultando…', uid: 'Consultando…' } });
-    if (!pacote._novo) {
-      const indisponivel = { ...pacote, _registroFisico: { nome: 'Consulta indisponível', uid: 'Consulta indisponível' } };
-      const atualizarDetalhes = detalhe => {
-        if (info.isConnected) $('.registro-detalhes', info).innerHTML = U.pacoteDetalhes(detalhe);
-      };
-      const limite = setTimeout(() => atualizarDetalhes(indisponivel), 20000);
-      U.enriquecerPacotes([pacote], { notificar: false }).then(detalhe => {
-        clearTimeout(limite);
-        atualizarDetalhes(detalhe[0]);
-      }).catch(error => {
-        clearTimeout(limite);
-        console.error('Falha ao consultar operadores do registro físico:', error && (error.code || error.name));
-        atualizarDetalhes(indisponivel);
-      });
-    }
-  }
-
-  function showForm(container, pacote) {
-    const formArea = $('#form-area', container);
-    formArea.innerHTML = '';
-    const info = el('div', { class: 'card', style: 'box-shadow:none;border:1px solid var(--c-border);margin-bottom:.8rem' });
-    info.innerHTML = `<div><b>Pacote:</b> <span class="mono">${escapeHtml(pacote.id)}</span></div>
-      <div><b>Status atual:</b> ${pacote.status ? statusBadge(pacote.status) : '<i>novo</i>'}</div>
-      <div><b>Rota:</b> ${escapeHtml(pacote.rota || '—')} &nbsp; <b>Cidade:</b> ${escapeHtml(pacote.cidade || '—')}</div>
-      <div><b>Tentativas:</b> ${escapeHtml(pacote.tentativa_numero ?? 'Não informado')}</div>
-      ${U.tentativasRealizadas(pacote) >= 3 ? '<div class="aviso-devolucao" role="alert">ATENÇÃO: 3 tentativas esgotadas — separar para DEVOLUÇÃO<br><span class="badge badge-devolucao">Enviar para devolução</span></div>' : ''}<div class="registro-detalhes">${U.pacoteDetalhes(pacote)}</div>`;
-    formArea.appendChild(info);
-
-    const form = el('form');
-    form.innerHTML = `
-      ${!pacote.status ? `<label>Status anterior <select id="f-status-anterior" required><option value="">Selecione</option>${U.STATUS_ORDER.filter(status => status !== S.NO_PISO).map(status => `<option value="${escapeHtml(status)}">${escapeHtml(status)}</option>`).join('')}</select></label>` : ''}
-      <label>Motivo sistemático (editável)
-        <select id="f-motsis">${U.motivoOptions(pacote.motivo_sistematico)}</select>
-      </label>
-      <label>Motivo real (conferência)
-        <select id="f-motreal">${U.motivoOptions(pacote.motivo_real)}</select>
-      </label>
-      <label>Transportadora
-        <select id="f-transportadora" required><option value="">Selecione</option>${U.TRANSPORTADORAS.map(transportadora => `<option value="${escapeHtml(transportadora)}">${escapeHtml(transportadora)}</option>`).join('')}</select>
-      </label>
-      <label>Motorista
-        <input type="text" id="f-motorista" value="${escapeHtml(pacote.motorista || '')}" />
-      </label>
-      <label>Cidade
-        ${pacote._novo ? `<select id="f-cidade"><option value="">Selecione a cidade</option>${CIDADES.map(cidade => `<option value="${escapeHtml(cidade)}">${escapeHtml(cidade)}</option>`).join('')}</select>` : `<input type="text" id="f-cidade" value="${escapeHtml(pacote.cidade || '')}" />`}
-      </label>
-      ${pacote._novo ? '<label>Data da rota <input type="date" id="f-data-rota" /></label>' : ''}
-      <label>Tentou entregar? (tentativa de reversão)
-        <select id="f-reversao">
-          <option value="">Selecione</option>
-          <option value="sim">Sim</option>
-          <option value="nao">Não</option>
-        </select>
-      </label>
-      <button type="submit" class="btn btn-primary btn-block">Confirmar registro físico</button>
-    `;
-    const transportadora = $('#f-transportadora', form);
-    transportadora.value = U.TRANSPORTADORAS.includes(pacote.transportadora) ? pacote.transportadora : '';
-    transportadora.addEventListener('invalid', () => toast('Selecione a transportadora.', 'warn'));
-    form.addEventListener('submit', async e => {
-      e.preventDefault();
-      await confirmar(container, pacote, form);
-    });
-    formArea.appendChild(form);
-    return info;
-  }
-
-  async function confirmar(container, pacote, form) {
-    const motsis = $('#f-motsis', form).value;
-    const motreal = $('#f-motreal', form).value;
-    const motorista = $('#f-motorista', form).value.trim();
-    const transportadora = $('#f-transportadora', form).value;
-    if (!U.TRANSPORTADORAS.includes(transportadora)) { toast('Selecione a transportadora.', 'warn'); return; }
-    const cidade = $('#f-cidade', form).value.trim();
-    const reversaoVal = $('#f-reversao', form).value;
-    const operador = Auth.current();
-
-    const extra = {
-      id_pacote: pacote.id,
-      motivo_sistematico: motsis,
-      motivo_real: motreal,
-      motorista,
-      transportadora,
-      cidade,
-      tentativa_reversao: reversaoVal === 'sim' ? true : (reversaoVal === 'nao' ? false : null),
-      bipado_fisicamente: true,
-      status: S.NO_PISO
+    Scanner.mount($('#scanner-mount', container), (id, isCurrent, signal, iniciar, aguardar) => receber(id, container, isCurrent, signal, iniciar, aguardar));
+    $('#lote-encerrar', container).onclick = async () => {
+      combinarArmazenado(lote);
+      if (ocupado || lote.pendente) { toast('Resolva a leitura pendente antes de encerrar.', 'warn'); return; }
+      if (!await confirmDialog(`Resumo: ${contar('recebido')} recebidos, ${contar('bloqueado')} bloqueados e ${contar('repetido')} repetidos. Encerrar lote?`, { title: 'Resumo do lote' })) return;
+      combinarArmazenado(lote);
+      if (ocupado || lote.pendente) { desenhar(container); toast('Resolva a leitura pendente antes de encerrar.', 'warn'); return; }
+      try { localStorage.setItem(chave() + ':encerrado:' + lote.sessao_id, '1'); } catch (_) { toast('Não foi possível encerrar o lote neste aparelho.', 'error'); return; }
+      lote = null;
+      desenhar(container);
     };
-    const dataRota = $('#f-data-rota', form);
-    if (dataRota && dataRota.value) extra.data_rota = dataRota.value;
-    const seletorStatus = $('#f-status-anterior', form);
-    const statusAnterior = seletorStatus ? seletorStatus.value : null;
-    if (seletorStatus && !statusAnterior) { toast('Informe o status anterior.', 'warn'); return; }
-    if (salvando || form._concluido) return;
-    const pendente = form._registroPendente || { extra, operador, statusAnterior, comprovante: { id: DB.novoIdComprovante(), sessao_id: sessaoId } };
-    const finishSaving = Scanner.startSaving();
-    if (!finishSaving) return;
-    form._registroPendente = pendente;
-    form.querySelectorAll('input, select').forEach(campo => { campo.disabled = true; });
-    salvando = true;
-    let resultado;
-    try { resultado = await DB.registrarFisico(pacote.id, pendente.extra, pendente.operador, pendente.statusAnterior, pendente.comprovante); }
-    catch (e) { toast('Não foi possível confirmar registro e comprovante. Tente novamente com os mesmos dados ou consulte Históricos: ' + (e.message || e), 'error', 9000); return; }
-    finally { salvando = false; finishSaving(); }
-    form._concluido = true;
-    if (pendente.comprovante.sessao_id !== sessaoId || form.isConnected === false) return;
+    $('#lote-comprovante', container).onclick = async () => {
+      try {
+        const grupos = Receipts.agruparComprovantes(await DB.listComprovantes()).filter(grupo => grupo.sessao_id === lote.sessao_id);
+        if (grupos.length) Receipts.abrirComprovante(grupos[0]); else toast('Nenhum comprovante disponível.', 'warn');
+      } catch (erro) { toast('Não foi possível carregar o comprovante: ' + (erro.message || erro), 'error'); }
+    };
+    const tentar = $('#lote-tentar', container);
+    if (tentar) tentar.onclick = () => {
+      combinarArmazenado(lote);
+      if (lote.pendente) processar(container); else desenhar(container);
+    };
+  }
 
-    sessao.push({ ...pacote, ...pendente.extra, status: resultado.status, cidade: resultado.cidade, tentativa_numero: resultado.tentativa_numero, ...(resultado.precisa_devolucao ? { precisa_devolucao: true } : {}), id: pacote.id, _registroFisico: pendente.operador ? { nome: pendente.operador.nome, uid: pendente.operador.uid } : null });
-    if (resultado.precisa_devolucao) {
-      beep(false);
-      toast('ATENÇÃO: 3 tentativas esgotadas — separar para DEVOLUÇÃO', 'error', 7000);
-      $('#form-area', container).innerHTML = '<div class="aviso-devolucao" role="alert">ATENÇÃO: 3 tentativas esgotadas — separar para DEVOLUÇÃO<br><span class="badge badge-devolucao">Enviar para devolução</span></div><p class="empty">Bipe o próximo pacote.</p>';
-    } else {
-      beep(true);
-      toast(`Pacote ${pacote.id} → ${resultado.status}.`, 'ok');
-      $('#form-area', container).innerHTML = '<p class="empty">Bipe o próximo pacote.</p>';
+  async function receber(valor, container, isCurrent, signal, iniciar, aguardar) {
+    const id = extrairIdRegistro(valor);
+    if (!id) return;
+    if (ocupado) { beep(false); toast('Aguarde a leitura em andamento e bipe novamente.', 'warn'); return; }
+    combinarArmazenado(lote);
+    if (lote.pendente && !(lote.pendente.id === id && lote.pendente.aba_id && lote.pendente.aba_id !== idAba)) { toast('Resolva a leitura pendente antes de continuar.', 'warn'); return; }
+    if (lote.leituras.some(item => item.id === id && item.tipo === 'recebido')) {
+      lote.leituras.push({ leitura_id: DB.novoIdComprovante(), id, tipo: 'repetido', descricao: 'Já recebido neste lote; nenhuma alteração.' });
+      try { salvarLocal(); } catch (_) { lote.leituras.pop(); toast('Não foi possível salvar o lote neste aparelho.', 'error'); return; }
+      beep(false); desenhar(container); return;
     }
-    renderSessao(container);
+    const leituraId = DB.novoIdComprovante();
+    lote.pendente = { id, aba_id: idAba, comprovante: { id: DB.idComprovanteLote(lote.sessao_id, id), sessao_id: lote.sessao_id, leitura_id: leituraId, reabrir_status: null }, status_anterior: null };
+    lote.leituras.push({ leitura_id: leituraId, id, tipo: 'pendente', descricao: 'Aguardando confirmação da gravação.' });
+    try { salvarLocal(); } catch (_) { lote.leituras.pop(); lote.pendente = null; toast('Não foi possível salvar a leitura neste aparelho.', 'error'); return; }
+    await processar(container, { isCurrent, signal, iniciar, aguardar });
   }
 
-  function renderSessao(container) {
-    const list = $('#sess-list', container);
-    $('#sess-count', container).textContent = sessao.length;
-    $('#gerar-comprovante', container).disabled = sessao.length === 0;
-    if (!sessao.length) { list.innerHTML = '<p class="empty">Nenhum pacote conferido ainda.</p>'; return; }
-    list.innerHTML = '';
-    sessao.forEach(s => {
-      const item = el('div', { class: 'list-item list-item-pacote' });
-      item.innerHTML = `<span class="mono grow">${escapeHtml(s.id)}</span>${statusBadge(s.status)}${U.pacoteDetalhes(s)}`;
-      list.appendChild(item);
-    });
-  }
-
-  async function gerarComprovante(container) {
-    if (!sessao.length) return;
+  async function processar(container, contexto = {}) {
+    if (ocupado || !lote.pendente) return;
+    const atual = lote;
+    const operador = Auth.current();
+    ocupado = true;
+    let terminar;
     try {
-      const grupos = Receipts.agruparComprovantes(await DB.listComprovantes()).filter(grupo => grupo.sessao_id === sessaoId);
-      if (!grupos.length) { toast('Nenhum comprovante disponível para esta sessão.', 'warn'); return; }
-      if (grupos.length === 1) { Receipts.abrirComprovante(grupos[0]); return; }
-      const body = el('div');
-      grupos.forEach(grupo => {
-        const botao = el('button', { class: 'btn btn-ghost btn-block', text: `${grupo.motorista} — ${grupo.pacotes.length} pacote(s)` });
-        botao.addEventListener('click', () => Receipts.abrirComprovante(grupo));
-        body.appendChild(botao);
-      });
-      U.modal({ title: 'Comprovantes por motorista', body, actions: [{ label: 'Fechar', class: 'btn-ghost' }] });
-    } catch (e) { toast('Não foi possível carregar os comprovantes: ' + (e.message || e), 'error'); }
+      const pendente = atual.pendente;
+      const comprovanteSalvo = await DB.getComprovante(pendente.comprovante.id);
+      if (comprovanteSalvo) {
+        terminar = contexto.iniciar ? contexto.iniciar() : Scanner.startSaving();
+        if (terminar && Auth.current() && Auth.current().uid === atual.usuario) await gravar(atual, operador);
+        return;
+      }
+      const pacote = await Scanner.medir('getPacote', DB.getPacote(pendente.id));
+      if (contexto.isCurrent && !contexto.isCurrent()) return;
+      const status = pacote && pacote.status;
+      if (U.FINALIZADOS.includes(status) && pendente.comprovante.reabrir_status !== status) {
+        const confirmar = () => confirmDialog(`O pacote ${pendente.id} está ${status}. Confirmar a reabertura?`, { title: 'Confirmar reabertura', signal: contexto.signal });
+        const confirmado = contexto.aguardar ? await contexto.aguardar(confirmar) : await confirmar();
+        if (!confirmado || contexto.isCurrent && !contexto.isCurrent()) {
+          const item = atual.leituras.find(entrada => entrada.leitura_id === pendente.comprovante.leitura_id);
+          item.tipo = 'bloqueado'; item.descricao = 'Reabertura não confirmada.'; atual.pendente = null;
+          try { salvarLocal(atual); } catch (_) { item.tipo = 'pendente'; atual.pendente = pendente; }
+          return;
+        }
+        pendente.comprovante.reabrir_status = status;
+      }
+      pendente.status_anterior = status || U.STATUS.EM_ROTA;
+      try { salvarLocal(atual); } catch (_) { toast('Não foi possível guardar a confirmação neste aparelho.', 'error'); return; }
+      terminar = contexto.iniciar ? contexto.iniciar() : Scanner.startSaving();
+      if (!terminar) return;
+      if (!Auth.current() || Auth.current().uid !== atual.usuario) return;
+      await gravar(atual, operador);
+    } catch (erro) {
+      toast('Leitura pendente. Verifique a conexão e tente novamente: ' + (erro.message || erro), 'error', 7000);
+    } finally {
+      ocupado = false;
+      if (terminar) terminar();
+      if (lote === atual && container.querySelector('#lote-cabecalho')) desenhar(container);
+    }
+  }
+
+  async function gravar(atual, operador) {
+    const pendente = atual.pendente;
+    const dados = { ...atual.cabecalho, id_pacote: pendente.id, status: U.STATUS.NO_PISO, bipado_fisicamente: true };
+    try {
+      const resultado = await DB.registrarFisico(pendente.id, dados, operador, U.STATUS.EM_ROTA, pendente.comprovante);
+      const item = atual.leituras.find(entrada => entrada.leitura_id === pendente.comprovante.leitura_id);
+      item.tipo = resultado.repetido ? 'repetido' : 'recebido'; item.descricao = resultado.repetido ? 'Já recebido neste lote; nenhuma alteração.' : `${resultado.status_anterior || pendente.status_anterior} → ${resultado.status}`;
+      atual.pendente = null;
+      try { salvarLocal(atual); } catch (_) { atual.pendente = pendente; item.tipo = 'pendente'; item.descricao = 'Gravação enviada; tente novamente para confirmar.'; toast('Não foi possível salvar a confirmação neste aparelho.', 'error'); return; }
+      beep(!resultado.repetido); toast(resultado.repetido ? `Pacote ${pendente.id} já recebido neste lote.` : `Pacote ${pendente.id} → ${resultado.status}.`, resultado.repetido ? 'warn' : 'ok');
+    } catch (erro) {
+      const item = atual.leituras.find(entrada => entrada.leitura_id === pendente.comprovante.leitura_id);
+      if (erro.code === 'reabertura-necessaria' || /reservado|devolução aberta/i.test(erro.message || '')) {
+        item.tipo = 'bloqueado'; item.descricao = erro.message; atual.pendente = null;
+        try { salvarLocal(atual); } catch (_) { atual.pendente = pendente; item.tipo = 'pendente'; }
+      }
+      beep(false); toast('Leitura não confirmada: ' + (erro.message || erro), 'error', 7000);
+    }
   }
 
   Router.register('registro', { render });

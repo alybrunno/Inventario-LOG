@@ -274,6 +274,14 @@ service cloud.firestore {
         && v.processados.size() == v.itens.size() && n.expedida_em == request.time;
     }
 
+    match /motoristas/{id} {
+      allow read: if ativo();
+      allow create: if sup() && request.resource.data.keys().hasOnly(['nome', 'chave'])
+        && request.resource.data.nome is string && request.resource.data.nome.size() > 0
+        && request.resource.data.nome.size() <= 120 && request.resource.data.chave == id;
+      allow update, delete: if false;
+    }
+
     // usuarios:
     //  - leitura: o próprio doc (mesmo inativo, para o app decidir o que mostrar) ou supervisor
     //  - create: só o próprio doc, como operador ativo, com exatamente os campos que

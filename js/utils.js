@@ -270,7 +270,6 @@
       ['ID pacote', texto(p.id || p.id_pacote)], ['Status atual', texto(normalizarStatus(p.status))], ['Rota', texto(p.rota)],
       ['Motorista', texto(p.motorista)], ['Transportadora', texto(p.transportadora)], ['Cidade', texto(p.cidade)],
       ['Status CSV', texto(p.status_csv)], ['Motivo sistemático', texto(p.motivo_sistematico)],
-      ['Motivo real', texto(p.motivo_real)], ['Tentativa de reversão', booleano(p.tentativa_reversao)],
       ['Bipado fisicamente', booleano(p.bipado_fisicamente)], ['Operador da importação', texto(p.operador_importacao_nome)],
       ['UID importação', texto(p.operador_importacao)], ['Data da rota', data(p.data_rota)], ['Importado em', instante(p.importado_em)],
       ['Operador do último registro físico (histórico)', texto(fisico && fisico.nome)], ['UID do registro físico', texto(fisico && fisico.uid)],

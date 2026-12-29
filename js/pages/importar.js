@@ -34,7 +34,7 @@
       <div class="card" id="imp-preview-card" hidden>
         <h3>Prévia <span class="pill-count" id="imp-count">0</span></h3>
         <div id="imp-summary"></div>
-        <p class="muted small">Confirmação significa tentativa efetiva de entrega, contato ou comprovação; não significa nova entrega. Pacotes já registrados fisicamente serão ignorados integralmente. Pacotes reservados mantêm o status da reserva; os demais campos seguem as regras normais.</p>
+        <p class="muted small">Pacotes já recebidos terão somente o motivo sistemático pendente preenchido. O status e os demais dados permanecem inalterados.</p>
         <div id="imp-preview-body" class="import-preview-list"></div>
       </div>`;
 
@@ -47,7 +47,7 @@
 
     function updateSummary() {
       const operador = Auth.current();
-      $('#imp-summary', container).innerHTML = `<p><b>Operador:</b> ${escapeHtml(operador ? operador.nome : '—')} (UID: ${escapeHtml(operador ? operador.uid : '—')}) · <b>Data da rota:</b> ${escapeHtml(fmtDate(dateInput.value))} · <b>Transportadora:</b> ${escapeHtml(carrierInput.value || 'Não selecionada')} · <b>Importação:</b> data e hora serão registradas ao processar.</p><p><b>Ignorados (já registrados fisicamente):</b> ${preview.filter(p => p.jaBipado).length}</p>`;
+      $('#imp-summary', container).innerHTML = `<p><b>Operador:</b> ${escapeHtml(operador ? operador.nome : '—')} (UID: ${escapeHtml(operador ? operador.uid : '—')}) · <b>Data da rota:</b> ${escapeHtml(fmtDate(dateInput.value))} · <b>Transportadora:</b> ${escapeHtml(carrierInput.value || 'Não selecionada')} · <b>Importação:</b> data e hora serão registradas ao processar.</p><p><b>Já registrados fisicamente:</b> ${preview.filter(p => p.jaBipado).length} (somente motivo pendente poderá ser preenchido)</p>`;
     }
     dateInput.addEventListener('change', updateSummary);
     carrierInput.addEventListener('change', updateSummary);
@@ -78,7 +78,6 @@
 
     previewBtn.addEventListener('click', async () => {
       const current = ++generation;
-      const anteriores = new Map(preview.map(p => [p.id, p]));
       preview = []; confirmBtn.disabled = true; previewCard.hidden = true; previewBtn.disabled = true;
       try {
         const rows = parsedRows;
@@ -92,20 +91,13 @@
           const jaBipado = existente && existente.bipado_fisicamente === true;
           const novoStatus = jaBipado || existente && existente.reserva_ativa ? (existente.status || S.NO_PISO) :
             statusCsv === 'PENDENTE' ? S.EM_ROTA : statusCsv === 'INSUCESSO' ? S.COM_DRIVER : (existente && existente.status || S.COM_DRIVER);
-          const anterior = anteriores.get(id);
-          return { id, statusCsv, novoStatus, cidade: Object.prototype.hasOwnProperty.call(r, 'CIDADE') ? r.CIDADE.trim() : extractCity(r.ENDERECO), motorista: r.MOTORISTA || '', motivoSistematico: colunaMotivo ? r[colunaMotivo] || '' : '', motivoReal: anterior && anterior.motivoAlterado ? anterior.motivoReal : existente && existente.motivo_real || '', reversao: anterior && anterior.reversaoAlterada ? anterior.reversao : existente && existente.tentativa_reversao === true ? 'sim' : existente && existente.tentativa_reversao === false ? 'nao' : '', motivoAlterado: !!(anterior && anterior.motivoAlterado), reversaoAlterada: !!(anterior && anterior.reversaoAlterada), jaBipado, row: r, existente };
+          return { id, statusCsv, novoStatus, cidade: Object.prototype.hasOwnProperty.call(r, 'CIDADE') ? r.CIDADE.trim() : extractCity(r.ENDERECO), motorista: r.MOTORISTA || '', motivoSistematico: colunaMotivo ? r[colunaMotivo] || '' : '', jaBipado, row: r, existente };
         });
         const body = $('#imp-preview-body', container);
         body.innerHTML = '';
         preview.forEach(p => {
           const tr = el('article', { class: 'import-package' });
-          tr.innerHTML = `<div class="import-package-heading"><strong>Pacote ${escapeHtml(p.id)}</strong><span>${statusBadge(p.novoStatus)}${p.jaBipado ? ' — Ignorado (já registrado fisicamente)' : ''}</span></div><div class="import-package-info"><div><b>Status CSV:</b> ${escapeHtml(p.statusCsv || 'Não informado')}</div><div><b>Cidade:</b> ${escapeHtml(p.cidade || 'Não informado')}</div><div><b>Motorista:</b> ${escapeHtml(p.motorista || 'Não informado')}</div><div><b>Motivo sistemático (CSV):</b> ${escapeHtml(p.motivoSistematico || 'Não informado')}</div></div><div class="import-package-fields"><label>Motivo real<select data-campo="motivo" aria-label="Motivo real do pacote ${escapeHtml(p.id)}">${U.motivoOptions(p.motivoReal)}</select></label><label>Confirmação de tentativa de entrega, contato ou comprovação<select data-campo="reversao" aria-label="Confirmação de tentativa do pacote ${escapeHtml(p.id)}"><option value="">Não informado</option><option value="sim">Sim</option><option value="nao">Não</option></select></label></div>${p.existente ? U.pacoteDetalhes(p.existente) : '<span class="muted small">Pacote novo</span>'}`;
-          const motivo = $('[data-campo="motivo"]', tr);
-          const reversao = $('[data-campo="reversao"]', tr);
-          reversao.value = p.reversao;
-          motivo.disabled = reversao.disabled = !!p.jaBipado;
-          motivo.addEventListener('change', () => { p.motivoReal = motivo.value; p.motivoAlterado = true; });
-          reversao.addEventListener('change', () => { p.reversao = reversao.value; p.reversaoAlterada = true; });
+          tr.innerHTML = `<div class="import-package-heading"><strong>Pacote ${escapeHtml(p.id)}</strong><span>${statusBadge(p.novoStatus)}${p.jaBipado ? ' — somente motivo pendente' : ''}</span></div><div class="import-package-info"><div><b>Status CSV:</b> ${escapeHtml(p.statusCsv || 'Não informado')}</div><div><b>Cidade:</b> ${escapeHtml(p.cidade || 'Não informado')}</div><div><b>Motorista:</b> ${escapeHtml(p.motorista || 'Não informado')}</div><div><b>Motivo sistemático (CSV):</b> ${escapeHtml(p.motivoSistematico || 'Não informado')}</div></div>${p.existente ? U.pacoteDetalhes(p.existente) : '<span class="muted small">Pacote novo</span>'}`;
           body.appendChild(tr);
         });
         $('#imp-count', container).textContent = preview.length;
@@ -131,18 +123,19 @@
       previewCard.querySelectorAll('input, select').forEach(control => { control.disabled = true; });
       confirmBtn.textContent = 'Processando...';
       try {
-        let criados = 0, atualizados = 0, ignorados = 0, reservados = 0;
+        let criados = 0, atualizados = 0, ignorados = 0, reservados = 0, motivosPreenchidos = 0;
         const gruposPorPacote = await DB.gruposAbertosPorPacote(preview.map(item => item.id));
         for (const p of preview) {
           const r = p.row;
           const dados = { id_pacote: p.id, rota: r.ROTA || '', motivo_sistematico: p.motivoSistematico, motorista: p.motorista, cidade: p.cidade, status_csv: p.statusCsv, data_rota: dataRota, transportadora, operador_importacao: operador.uid, operador_importacao_nome: operador.nome };
-          const resultado = await DB.importarPacote(p.id, dados, p.statusCsv, { devolucoesAbertas: gruposPorPacote.get(p.id) || [], motivoReal: p.motivoAlterado, motivo_real: p.motivoReal, reversao: p.reversaoAlterada, tentativa_reversao: p.reversao === 'sim' ? true : p.reversao === 'nao' ? false : null });
+          const resultado = await DB.importarPacote(p.id, dados, p.statusCsv, { devolucoesAbertas: gruposPorPacote.get(p.id) || [] });
           if (resultado === 'criado') criados++;
           else if (resultado === 'ignorado') ignorados++;
+          else if (resultado === 'motivo_preenchido') motivosPreenchidos++;
           else { atualizados++; if (resultado === 'atualizado_reservado') reservados++; }
         }
-        await DB.addHistorico({ tipo: 'importacao_sistematica', operador: operador.uid, operador_nome: operador.nome, detalhes: { total: preview.length, criados, atualizados, ignorados, reservados, data_rota: dataRota, transportadora } });
-        toast(`Importado: ${criados} novos, ${atualizados} atualizados (${reservados} com status de reserva preservado), ${ignorados} ignorados (já registrados fisicamente).`, 'ok', 5000);
+        await DB.addHistorico({ tipo: 'importacao_sistematica', operador: operador.uid, operador_nome: operador.nome, detalhes: { total: preview.length, criados, atualizados, ignorados, reservados, motivosPreenchidos, data_rota: dataRota, transportadora } });
+        toast(`Importado: ${criados} novos, ${atualizados} atualizados (${reservados} reservados), ${motivosPreenchidos} motivos preenchidos e ${ignorados} ignorados.`, 'ok', 5000);
         preview = []; parsedRows = [];
         Router.navigate('importar');
       } catch (e) {

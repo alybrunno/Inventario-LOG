@@ -15,7 +15,7 @@
     const campos = Object.fromEntries(pacoteCampos(pacote));
     return `<div class="pacote-secao-header"><div><h3>Estado atual</h3><p>Informações atuais, não um retrato das movimentações anteriores.</p></div></div>${pacote.status === U.STATUS.PARA_DEVOLUCAO || pacote.precisa_devolucao === true && pacote.status === U.STATUS.NO_PISO ? '<div class="aviso-devolucao"><span class="badge badge-devolucao">Enviar para devolução</span></div>' : ''}${pacote.pacote_faltante === true ? '<div class="aviso-devolucao"><span class="badge badge-devolucao">Pacote faltante</span></div>' : ''}<div class="pacote-resumo-grid">
       ${grupo('Operação', [['Motorista', campos.Motorista], ['Transportadora', campos.Transportadora], ['Rota', campos.Rota], ['Data da rota', campos['Data da rota']]])}
-      ${grupo('Motivos e tentativa', [['Motivo sistemático', campos['Motivo sistemático']], ['Motivo real', campos['Motivo real']], ['Tentativas', campos['Número da tentativa']], ['Confirmação de tentativa de entrega, contato ou comprovação', booleano(pacote.tentativa_reversao)]])}
+      ${grupo('Motivos e tentativa', [['Motivo sistemático', campos['Motivo sistemático']], ['Tentativas', campos['Número da tentativa']]])}
       ${grupo('Localidade', [['Cidade', campos.Cidade]])}
       ${grupo('Importação', [['Operador da importação', campos['Operador da importação']], ['Importado em', campos['Importado em']]])}
       </div><details class="pacote-detalhes"><summary>Ver todos os dados do pacote</summary><dl class="pacote-detalhes-grid">${pacoteCampos(pacote).map(([rotulo, valor]) => campo(rotulo, valor)).join('')}</dl></details>`;
@@ -28,21 +28,20 @@
     }
     if (evento.tipo === 'ambulancia') return ({ preparacao: 'Preparação de Ambulância', expedicao: 'Expedição de Ambulância', faltante: 'Pacote faltante na Ambulância' })[acao] || 'Ambulância';
     if (evento.tipo === 'tentativa_entrega') return evento.detalhes && [2, 3].includes(Number(evento.detalhes.tentativa_numero)) ? `Saída para ${Number(evento.detalhes.tentativa_numero)}ª tentativa` : 'Saída para tentativa de entrega';
-    return ({ importacao_sistematica: 'Importação CSV', registro_fisico: 'Registro físico', segunda_tentativa: 'Saída para 2ª tentativa', atualizacao_lote: 'Atualização em lote', exclusao: 'Exclusão', insucesso: 'Insucesso' })[evento.tipo] || texto(evento.tipo);
+    return ({ motivo_preenchido_importacao: 'Motivo preenchido pela importação', importacao_sistematica: 'Importação CSV', registro_fisico: 'Registro físico', segunda_tentativa: 'Saída para 2ª tentativa', atualizacao_lote: 'Atualização em lote', exclusao: 'Exclusão', insucesso: 'Insucesso' })[evento.tipo] || texto(evento.tipo);
   }
 
   function detalhesEvento(evento) {
     const detalhes = evento.detalhes && typeof evento.detalhes === 'object' ? evento.detalhes : {};
     const dados = evento.tipo === 'importacao_sistematica' && detalhes.dados_importados && typeof detalhes.dados_importados === 'object' ? detalhes.dados_importados : detalhes;
     const campos = [];
-    if (evento.tipo === 'registro_fisico' || evento.tipo === 'importacao_sistematica') {
-      [['motorista', 'Motorista'], ['cidade', 'Cidade'], ['motivo_sistematico', 'Motivo sistemático'], ['motivo_real', 'Motivo real']].forEach(([chave, rotulo]) => {
+    if (evento.tipo === 'registro_fisico' || evento.tipo === 'importacao_sistematica' || evento.tipo === 'motivo_preenchido_importacao') {
+      [['motorista', 'Motorista'], ['cidade', 'Cidade'], ['motivo_sistematico', 'Motivo sistemático']].forEach(([chave, rotulo]) => {
         if (Object.prototype.hasOwnProperty.call(dados, chave)) campos.push([rotulo, dados[chave]]);
       });
       if (evento.tipo === 'registro_fisico' && Object.prototype.hasOwnProperty.call(dados, 'transportadora_nova')) {
         campos.push(['Transportadora anterior', dados.transportadora_anterior], ['Transportadora nova', dados.transportadora_nova]);
       }
-      if (Object.prototype.hasOwnProperty.call(dados, 'tentativa_reversao')) campos.push(['Confirmação de tentativa', booleano(dados.tentativa_reversao)]);
       if (dados.tentativa_numero != null) campos.push(['Tentativas', dados.tentativa_numero]);
       if (dados.precisa_devolucao === true) campos.push(['Aviso', 'Enviar para devolução']);
     }
@@ -77,7 +76,7 @@
   function cardEvento(evento) {
     if (evento.cadastro) return `<article class="pacote-evento pacote-evento-cadastro"><div class="pacote-evento-topo"><h4>Importação CSV — dados do cadastro</h4><span class="pacote-evento-origem">Dados do cadastro</span></div><div class="pacote-evento-meta"><span>${escapeHtml(dataHora(evento.data_hora))}</span><span>Operador: ${escapeHtml(texto(evento.operador_nome))}</span></div><p class="pacote-evento-aviso">Informação do cadastro; evento histórico detalhado não disponível.</p><details class="pacote-evento-tecnico"><summary>Dados técnicos</summary><dl>${campo('UID da importação', evento.operador)}</dl></details></article>`;
     const transicao = evento.status_anterior != null || evento.status_novo != null ? `<p class="pacote-transicao"><span>${escapeHtml(texto(U.normalizarStatus(evento.status_anterior)))}</span><span aria-hidden="true"> → </span><span>${escapeHtml(texto(U.normalizarStatus(evento.status_novo)))}</span></p>` : '';
-    return `<article class="pacote-evento"><div class="pacote-evento-topo"><h4>${escapeHtml(nomeEvento(evento))}</h4></div><div class="pacote-evento-meta"><span>${escapeHtml(dataHora(evento.data_hora))}</span><span>Operador: ${escapeHtml(texto(evento.operador_nome))}</span></div>${transicao}${detalhesEvento(evento)}<details class="pacote-evento-tecnico"><summary>Dados técnicos do evento</summary><pre>${escapeHtml(JSON.stringify(evento, null, 2))}</pre></details></article>`;
+    return `<article class="pacote-evento"><div class="pacote-evento-topo"><h4>${escapeHtml(nomeEvento(evento))}</h4></div><div class="pacote-evento-meta"><span>${escapeHtml(dataHora(evento.data_hora))}</span><span>Operador: ${escapeHtml(texto(evento.operador_nome))}</span></div>${transicao}${detalhesEvento(evento)}<details class="pacote-evento-tecnico"><summary>Dados técnicos do evento</summary><pre>${escapeHtml(JSON.stringify(evento, (chave, valor) => ['motivo_real', 'tentativa_reversao'].includes(chave) ? undefined : valor, 2))}</pre></details></article>`;
   }
 
   async function render(container, params) {

@@ -7,7 +7,7 @@
 
   const TABS = [
     { key: 'fisicos', label: 'Físicos', tipo: 'registro_fisico' },
-    { key: 'sistematicos', label: 'Sistemáticos', tipo: 'importacao_sistematica' },
+    { key: 'sistematicos', label: 'Sistemáticos', tipo: ['importacao_sistematica', 'motivo_preenchido_importacao'] },
     { key: 'devolucoes', label: 'Devoluções', tipo: 'devolucao' },
     { key: 'movimentacoes', label: 'Movimentações', tipo: null },
     { key: 'comprovantes', label: 'Comprovantes', tipo: null }
@@ -96,7 +96,7 @@
     } catch (e) {
       // provável índice ausente ao combinar where+orderBy; cai para busca ampla filtrada em memória
       rows = await DB.listHistorico({ desde, ate });
-      if (tab.tipo) rows = rows.filter(r => r.tipo === tab.tipo);
+      if (tab.tipo) rows = rows.filter(r => (Array.isArray(tab.tipo) ? tab.tipo : [tab.tipo]).includes(r.tipo));
     }
 
     if (!rows.length) { body.innerHTML = '<tr><td colspan="8" class="empty">Nenhum registro no período.</td></tr>'; return; }
@@ -111,7 +111,7 @@
     }
 
     const tipoLabel = {
-      importacao_sistematica: 'Importação', registro_fisico: 'Reg. Físico', tentativa_entrega: 'Tentativa de entrega', segunda_tentativa: '2ª tentativa',
+      importacao_sistematica: 'Importação', motivo_preenchido_importacao: 'Motivo preenchido pela importação', registro_fisico: 'Reg. Físico', tentativa_entrega: 'Tentativa de entrega', segunda_tentativa: '2ª tentativa',
       devolucao: 'Devolução', ambulancia: 'Ambulância', atualizacao_lote: 'Lote', exclusao: 'Exclusão'
     };
 
@@ -121,7 +121,7 @@
     rows.forEach(r => {
       const tr = el('tr');
       const dd = r.detalhes && r.detalhes.devolucao_id && nomesDev.get(r.detalhes.devolucao_id);
-      const det = r.detalhes ? JSON.stringify(dd && dd !== r.detalhes.devolucao_id ? { ...r.detalhes, devolucao_nome: dd } : r.detalhes) : '';
+      const det = r.detalhes ? JSON.stringify(dd && dd !== r.detalhes.devolucao_id ? { ...r.detalhes, devolucao_nome: dd } : r.detalhes, (chave, valor) => ['motivo_real', 'tentativa_reversao'].includes(chave) ? undefined : valor) : '';
       const atual = r.id_pacote ? (!atuais ? 'Consulta atual indisponível' : atuais.has(r.id_pacote) ? 'Estado atual (não é o evento): ' + U.pacoteDetalhes(atuais.get(r.id_pacote)) : 'Pacote atual não encontrado') : '';
       tr.innerHTML = `
         <td>${fmtDateTime(r.data_hora)}</td>

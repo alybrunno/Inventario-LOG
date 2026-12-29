@@ -10,6 +10,7 @@
     pacotes: () => db.collection('pacotes'),
     devolucoes: () => db.collection('devolucoes'),
     usuarios: () => db.collection('usuarios'),
+    motoristas: () => db.collection('motoristas'),
     historico: () => db.collection('historico'),
     comprovantes: () => db.collection('comprovantes'),
     indice: () => db.collection('indice'),
@@ -153,7 +154,14 @@
     return db.runTransaction(async transaction => {
       const snap = await transaction.get(ref);
       const existente = snap.exists ? snap.data() : null;
-      if (existente && existente.bipado_fisicamente === true) return 'ignorado';
+      if (existente && existente.bipado_fisicamente === true) {
+        const atual = String(existente.motivo_sistematico || '').trim();
+        const motivo = String(dados.motivo_sistematico || '').trim();
+        if ((atual && atual.toUpperCase() !== 'PENDENTE') || !motivo || motivo.toUpperCase() === 'PENDENTE') return 'ignorado';
+        transaction.update(ref, { motivo_sistematico: motivo });
+        transaction.set(col.historico().doc(), { tipo: 'motivo_preenchido_importacao', id_pacote: normalizeId(id), status_anterior: existente.status || null, status_novo: existente.status || null, operador: dados.operador_importacao || null, operador_nome: dados.operador_importacao_nome || null, data_hora: now(), detalhes: { motivo_sistematico: motivo } });
+        return 'motivo_preenchido';
+      }
       const grupos = await Promise.all((alteracoes.devolucoesAbertas || []).map(grupoId => transaction.get(col.devolucoes().doc(grupoId))));
       const reservaLegada = grupos.some(grupo => grupo.exists && grupo.data().status === 'aberta' && grupo.data().tipo !== 'ambulancia' && (grupo.data().pacotes || []).some(pacoteId => normalizeId(pacoteId) === normalizeId(id)));
       const reservado = !!(existente && (existente.reserva_ativa || reservaLegada));
@@ -166,8 +174,6 @@
           if (!dadosImportacao[campo]) delete dadosImportacao[campo];
         });
       }
-      if (alteracoes.motivoReal) dadosImportacao.motivo_real = alteracoes.motivo_real;
-      if (alteracoes.reversao) dadosImportacao.tentativa_reversao = alteracoes.tentativa_reversao;
       if (!existente) {
         dadosImportacao.status = statusCsv === 'PENDENTE' ? STATUS.EM_ROTA : STATUS.COM_DRIVER;
         dadosImportacao.bipado_fisicamente = false;
@@ -299,35 +305,50 @@
     });
   }
 
+  function idComprovanteLote(sessao, id) {
+    const chaveSessao = encodeURIComponent(String(sessao));
+    return `lote_${chaveSessao.length}_${chaveSessao}_${encodeURIComponent(normalizeId(id))}`;
+  }
+
   async function registrarFisico(id, extra, operador, statusInformado, comprovante = {}) {
     if (!U.TRANSPORTADORAS.includes(extra.transportadora)) throw new Error('Selecione a transportadora.');
+    const idDeterministico = comprovante.sessao_id ? idComprovanteLote(comprovante.sessao_id, id) : comprovante.id;
+    const resultadoSalvo = dados => {
+      if (dados.id_pacote !== normalizeId(id) || (comprovante.sessao_id ? dados.sessao_id !== comprovante.sessao_id : dados.operador !== (operador ? operador.uid : null))) throw new Error('Identificador de comprovante já utilizado.');
+      return { cidade: dados.cidade || null, tentativa_numero: dados.tentativa_numero ?? null, precisa_devolucao: dados.precisa_devolucao === true, status: dados.status_novo || STATUS.NO_PISO, status_anterior: dados.status_anterior || null, repetido: !!comprovante.leitura_id && dados.leitura_id !== comprovante.leitura_id };
+    };
+    if (comprovante.id && comprovante.id !== idDeterministico) {
+      const legado = await col.comprovantes().doc(comprovante.id).get();
+      if (legado.exists) return resultadoSalvo(legado.data());
+    }
     try { await verificarDevolucaoLegada([id]); }
     catch (erro) {
-      if (!comprovante.id) throw erro;
-      const salvo = await col.comprovantes().doc(comprovante.id).get();
+      if (!idDeterministico) throw erro;
+      const salvo = await col.comprovantes().doc(idDeterministico).get();
       if (!salvo.exists) throw erro;
-      const dados = salvo.data();
-      if (dados.id_pacote !== normalizeId(id) || dados.operador !== (operador ? operador.uid : null)) throw new Error('Identificador de comprovante já utilizado.');
-      return { cidade: dados.cidade || null, tentativa_numero: dados.tentativa_numero ?? null, precisa_devolucao: dados.precisa_devolucao === true, status: dados.status_novo || STATUS.NO_PISO };
+      return resultadoSalvo(salvo.data());
     }
     const ref = col.pacotes().doc(normalizeId(id));
     const eventoRef = col.historico().doc();
-    const comprovanteRef = comprovante.id ? col.comprovantes().doc(comprovante.id) : col.comprovantes().doc();
+    const comprovanteRef = idDeterministico ? col.comprovantes().doc(idDeterministico) : col.comprovantes().doc();
     const protegerFaltante = protegerOcorrenciaFaltante();
     return db.runTransaction(async transaction => {
       const anterior = await transaction.get(comprovanteRef);
       if (anterior.exists) {
-        const salvo = anterior.data();
-        if (salvo.id_pacote !== normalizeId(id) || salvo.operador !== (operador ? operador.uid : null)) throw new Error('Identificador de comprovante já utilizado.');
-        return { cidade: salvo.cidade || null, tentativa_numero: salvo.tentativa_numero ?? null, precisa_devolucao: salvo.precisa_devolucao === true, status: salvo.status_novo || STATUS.NO_PISO };
+        return resultadoSalvo(anterior.data());
       }
       const snap = await transaction.get(ref);
       protegerFaltante(snap.exists ? snap.data() : null);
       if (snap.exists) verificarReserva(snap.data());
       const statusExistente = snap.exists && snap.data().status;
+      if (U.FINALIZADOS.includes(statusExistente) && comprovante.reabrir_status !== statusExistente) throw Object.assign(new Error('Confirme a reabertura do pacote finalizado.'), { code: 'reabertura-necessaria', status: statusExistente });
       const statusAnterior = statusExistente || statusInformado;
       if (!statusExistente && (!statusInformado || !Object.values(STATUS).includes(statusInformado) || statusInformado === STATUS.NO_PISO)) throw new Error('Informe um status anterior válido antes de registrar.');
       const dados = { ...extra, atualizado_em: now() };
+      delete dados.motivo_real;
+      delete dados.tentativa_reversao;
+      if (!snap.exists) dados.motivo_sistematico = 'PENDENTE';
+      else delete dados.motivo_sistematico;
       const faltanteAnterior = snap.exists && snap.data().pacote_faltante === true ? snap.data() : null;
       if (faltanteAnterior) dados.pacote_faltante = false;
       if (snap.exists) delete dados.data_rota;
@@ -347,17 +368,17 @@
         status_anterior: statusAnterior,
         status_novo: dados.status || null, operador: operador ? operador.uid : null,
         operador_nome: operador ? operador.nome : null, data_hora: now(),
-        detalhes: { motivo_sistematico: dados.motivo_sistematico, motivo_real: dados.motivo_real, motorista: dados.motorista, cidade: cidadeRegistrada, tentativa_reversao: dados.tentativa_reversao, tentativa_numero: snap.exists ? (snap.data().tentativa_numero ?? null) : null, ...(snap.exists && (snap.data().transportadora || null) !== dados.transportadora ? { transportadora_anterior: snap.data().transportadora || null, transportadora_nova: dados.transportadora } : {}), ...(precisaDevolucao ? { precisa_devolucao: true, precisa_devolucao_em: dados.precisa_devolucao_em } : {}), ...(faltanteAnterior ? { recuperacao_faltante: true, faltante_ambulancia_id: faltanteAnterior.pacote_faltante_ambulancia_id || null, faltante_em: faltanteAnterior.pacote_faltante_em || null } : {}) }
+        detalhes: { motivo_sistematico: dados.motivo_sistematico || (snap.exists && snap.data().motivo_sistematico) || 'PENDENTE', motorista: dados.motorista, cidade: cidadeRegistrada, tentativa_numero: snap.exists ? (snap.data().tentativa_numero ?? null) : null, ...(snap.exists && (snap.data().transportadora || null) !== dados.transportadora ? { transportadora_anterior: snap.data().transportadora || null, transportadora_nova: dados.transportadora } : {}), ...(precisaDevolucao ? { precisa_devolucao: true, precisa_devolucao_em: dados.precisa_devolucao_em } : {}), ...(faltanteAnterior ? { recuperacao_faltante: true, faltante_ambulancia_id: faltanteAnterior.pacote_faltante_ambulancia_id || null, faltante_em: faltanteAnterior.pacote_faltante_em || null } : {}) }
       });
       transaction.set(comprovanteRef, {
-        tipo: 'insucesso_registro', sessao_id: comprovante.sessao_id || comprovanteRef.id,
+        tipo: 'insucesso_registro', sessao_id: comprovante.sessao_id || comprovanteRef.id, leitura_id: comprovante.leitura_id || null,
         id_pacote: normalizeId(id), pacotes: [normalizeId(id)], motorista: dados.motorista || '',
         operador: operador ? operador.uid : null, operador_nome: operador ? operador.nome : null,
-        emitido_em: now(), motivo_real: dados.motivo_real || '', cidade: cidadeRegistrada, transportadora: dados.transportadora,
+        emitido_em: now(), cidade: cidadeRegistrada, transportadora: dados.transportadora,
         tentativa_numero: snap.exists ? (snap.data().tentativa_numero ?? null) : null,
-        precisa_devolucao: !!precisaDevolucao, status_novo: dados.status || null
+        precisa_devolucao: !!precisaDevolucao, status_novo: dados.status || null, status_anterior: statusAnterior
       });
-      return { cidade: cidadeRegistrada, tentativa_numero: snap.exists ? (snap.data().tentativa_numero ?? null) : null, precisa_devolucao: !!precisaDevolucao, status: dados.status || null };
+      return { cidade: cidadeRegistrada, tentativa_numero: snap.exists ? (snap.data().tentativa_numero ?? null) : null, precisa_devolucao: !!precisaDevolucao, status: dados.status || null, status_anterior: statusAnterior };
     });
   }
 
@@ -445,7 +466,7 @@
 
   async function listHistorico({ tipo, desde, ate, limite = 500 } = {}) {
     let q = col.historico().orderBy('data_hora', 'desc').limit(limite);
-    if (tipo) q = col.historico().where('tipo', '==', tipo).orderBy('data_hora', 'desc').limit(limite);
+    if (tipo) q = col.historico().where('tipo', Array.isArray(tipo) ? 'in' : '==', tipo).orderBy('data_hora', 'desc').limit(limite);
     const snap = await q.get();
     let rows = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     if (desde || ate) {
@@ -964,6 +985,11 @@
   // ---------- COMPROVANTES ----------
   function novoIdComprovante() { return col.comprovantes().doc().id; }
 
+  async function getComprovante(id) {
+    const snap = await lerComRetry('getComprovante', () => col.comprovantes().doc(id).get());
+    return snap.exists ? { id: snap.id, ...snap.data() } : null;
+  }
+
   async function listComprovantes() {
     const snap = await col.comprovantes().get();
     return snap.docs.map(doc => ({ ...doc.data(), id: doc.id }));
@@ -975,12 +1001,51 @@
     return id;
   }
 
+  async function listMotoristas() {
+    const snap = await col.motoristas().get();
+    return snap.docs.map(doc => doc.data().nome).sort((primeiro, segundo) => primeiro.localeCompare(segundo, 'pt-BR'));
+  }
+
+  function normalizarMotorista(nome) {
+    return String(nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR').replace(/\s+/g, ' ').trim();
+  }
+
+  async function incluirMotorista(nome, ignorarExistente = false) {
+    nome = String(nome || '').trim().replace(/\s+/g, ' ');
+    const chave = normalizarMotorista(nome);
+    if (!chave || chave.length > 120 || chave.includes('/')) throw new Error('Informe um nome válido de até 120 caracteres.');
+    const ref = col.motoristas().doc(chave);
+    return db.runTransaction(async transaction => {
+      const existente = await transaction.get(ref);
+      if (existente.exists) {
+        if (ignorarExistente) return false;
+        throw new Error('Este motorista já consta na lista.');
+      }
+      transaction.set(ref, { nome, chave });
+      return true;
+    });
+  }
+
+  async function importarMotoristas(nomes, progresso = () => {}) {
+    let criados = 0, existentes = 0;
+    for (let inicio = 0; inicio < nomes.length; inicio += 20) {
+      const resultados = await Promise.allSettled(nomes.slice(inicio, inicio + 20).map(nome => incluirMotorista(nome, true)));
+      resultados.forEach(resultado => {
+        if (resultado.status === 'fulfilled') resultado.value ? criados++ : existentes++;
+      });
+      progresso({ criados, existentes, processados: inicio + resultados.length, total: nomes.length });
+      const erro = resultados.find(resultado => resultado.status === 'rejected');
+      if (erro) throw Object.assign(new Error('Importação interrompida. Refaça a prévia para continuar; os nomes já gravados serão preservados. ' + (erro.reason && erro.reason.message || 'Falha na gravação.')), { criados, existentes });
+    }
+    return { criados, existentes };
+  }
+
   window.DB = {
-    STATUS, col,
+    STATUS, col, listMotoristas, incluirMotorista, importarMotoristas, normalizarMotorista,
     getPacote, getPacotes, listPacotes, upsertPacote, importarPacote, deletePacote, deletePacotesByIds, clearCollection, setStatus, registrarFisico, registrarTentativa,
     addHistorico, operadoresRegistroFisico, historicoPacote, listHistorico, deleteHistorico, deleteHistoricoByIds,
     createDevolucao, nomeDevolucao, nomeDe, nomesDevolucoes, adicionarPacotesDevolucao, removerPacoteDevolucao, removerPacotesDevolucao, conferirDevolucao, gruposAbertosPorPacote, TAM_LOTE, getDevolucao, listDevolucoes, updateDevolucao, deleteDevolucao,
     listAmbulancias, criarAmbulancia, incluirPacoteAmbulancia, congelarAmbulancia, finalizarAmbulancia,
-    getUsuario, listUsuarios, updateUsuario, ensureUsuario, addComprovante, listComprovantes, novoIdComprovante
+    getUsuario, listUsuarios, updateUsuario, ensureUsuario, addComprovante, getComprovante, listComprovantes, novoIdComprovante, idComprovanteLote
   };
 })();

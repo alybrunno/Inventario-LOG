@@ -61,7 +61,6 @@
     const topMotorista = topEntry(porMotorista);
     const topCidade = topEntry(porCidade);
     const motivosSistematicos = agruparMotivos(pacotes, 'motivo_sistematico');
-    const motivosReais = agruparMotivos(pacotes, 'motivo_real');
 
     // Total = apenas pacotes PENDENTES que precisam de atenção:
     // Em Rota + Pacote Com Driver + Pacote No Piso + Motorista 2ª e 3ª Tentativa.
@@ -116,6 +115,8 @@
         <div class="stat danger clickable" data-filter="atraso" data-faixa="d15"><div class="num">${faixas.d15}</div><div class="lbl">Atraso 15+ dias</div></div>
         <div class="stat danger clickable" data-filter="precisa-devolucao"><div class="num">${pacotes.filter(precisaDevolucao).length}</div><div class="lbl">Precisam ir para devolução</div></div>
         <div class="stat warn clickable" data-filter="faltantes"><div class="num">${pacotes.filter(p => p.pacote_faltante === true).length}</div><div class="lbl">Pacotes faltantes</div></div>
+        <div class="stat clickable" data-filter="transportadora" data-valor="LOG SERVIÇOS"><div class="num">${ativos.filter(p => p.transportadora === 'LOG SERVIÇOS').length}</div><div class="lbl">LOG SERVIÇOS</div><small>Pacotes ativos no inventário</small></div>
+        <div class="stat clickable" data-filter="transportadora" data-valor="MELI EXTRA"><div class="num">${ativos.filter(p => p.transportadora === 'MELI EXTRA').length}</div><div class="lbl">MELI EXTRA</div><small>Pacotes ativos no inventário</small></div>
       </div>
 
       <div class="card dashboard-status-card">
@@ -151,8 +152,6 @@
           <p class="muted small" style="margin-top:.6rem">Contado de DATA_ROTA até hoje, apenas pacotes não finalizados.</p>
           <h4 style="margin-top:1rem">Top 5 motivos sistemáticos</h4>
           ${rankHtml(motivosSistematicos.contagens, 'motivo_sistematico', motivosSistematicos.rotulos)}
-          <h4 style="margin-top:1rem">Top 5 motivos reais</h4>
-          ${rankHtml(motivosReais.contagens, 'motivo_real', motivosReais.rotulos)}
         </div>
         <div class="card">
           <h3>Ofensores</h3>
@@ -230,10 +229,13 @@
         list = allPacotes.filter(p => p.cidade === valor);
         title = 'Cidade: ' + valor;
         break;
+      case 'transportadora':
+        list = allPacotes.filter(p => !FINALIZADOS.includes(p.status) && p.transportadora === valor);
+        title = valor;
+        break;
       case 'motivo_sistematico':
-      case 'motivo_real':
         list = allPacotes.filter(p => normalizarMotivo(p[filter]) === valor);
-        title = (filter === 'motivo_sistematico' ? 'Motivo sistemático: ' : 'Motivo real: ') + (node.querySelector('span')?.textContent || valor);
+        title = 'Motivo sistemático: ' + (node.querySelector('span')?.textContent || valor);
         break;
       case 'atraso':
         list = filterAtraso(faixa);

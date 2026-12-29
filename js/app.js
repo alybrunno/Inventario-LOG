@@ -343,7 +343,7 @@
       const route = link.getAttribute('data-route');
       link.hidden = user.perfil === 'leitor'
         ? !['dashboard', 'devolucoes', 'ambulancia'].includes(route)
-        : !isSup && ['usuarios', 'gerenciamento'].includes(route);
+        : !isSup && ['usuarios', 'gerenciamento', 'motoristas'].includes(route);
     });
     if (!window.__routerStarted) {
       Router.start();

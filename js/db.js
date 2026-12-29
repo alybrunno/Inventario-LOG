@@ -762,7 +762,46 @@
     return ref.id;
   }
 
-  async function congelarAmbulancia(id, conferidos, operador, confirmouFaltantes = false) {
+  async function incluirPacoteAmbulancia(id, valor, operador) {
+    if (!(window.Auth && (Auth.isOperador() || Auth.isSupervisor()))) throw new Error('Apenas Operador ou Supervisor pode incluir pacotes.');
+    const pacoteId = normalizeId(valor);
+    if (!pacoteId || pacoteId.includes('/')) throw new Error('Informe um ID de pacote válido.');
+    const ref = col.devolucoes().doc(id);
+    const pacoteRef = col.pacotes().doc(pacoteId);
+    const indiceRef = col.indice().doc(pacoteId);
+    const eventoRef = col.historico().doc('amb_inc_' + id + '_' + pacoteId);
+    try { await db.runTransaction(async transaction => {
+      const [grupoSnap, pacoteSnap, indiceSnap] = await Promise.all([transaction.get(ref), transaction.get(pacoteRef), transaction.get(indiceRef)]);
+      if (!grupoSnap.exists || grupoSnap.data().tipo !== 'ambulancia') throw new Error('Ambulância não encontrada.');
+      const grupo = grupoSnap.data();
+      if (grupo.status !== 'aguardando_retirada') throw new Error('Ambulância já foi congelada ou finalizada; não é possível incluir pacotes.');
+      const itens = grupo.itens || [];
+      if (itens.some(item => normalizeId(item.id) === pacoteId)) throw new Error('Pacote já incluído nesta Ambulância.');
+      if (itens.length >= 124) throw new Error('Ambulância atingiu o limite de 124 pacotes.');
+      if (!pacoteSnap.exists) throw new Error('Pacote não cadastrado: ' + pacoteId + '.');
+      const pacote = pacoteSnap.data();
+      verificarReserva(pacote);
+      if (U.FINALIZADOS.includes(pacote.status)) throw new Error('Pacote já finalizado: ' + pacoteId + '.');
+      const entradas = indiceSnap.exists ? indiceSnap.data().grupos || [] : [];
+      if (entradas.length > 1) throw new Error('Índice do pacote precisa ser reconciliado; avise o administrador.');
+      for (const grupoId of entradas) {
+        const outro = await transaction.get(col.devolucoes().doc(grupoId));
+        if (outro.exists && outro.data().status === 'aberta') throw new Error('Pacote pertence à devolução aberta ' + grupoId + '.');
+      }
+      const item = { id: pacoteId, status_anterior: pacote.status || null };
+      transaction.update(ref, { itens: [...itens, item] });
+      transaction.update(pacoteRef, { status: STATUS.AGUARDANDO_RETIRADA, reserva_ativa: { tipo: 'ambulancia', id, status_anterior: item.status_anterior }, atualizado_em: now() });
+      transaction.set(eventoRef, { tipo: 'ambulancia', id_pacote: pacoteId, status_anterior: item.status_anterior, status_novo: STATUS.AGUARDANDO_RETIRADA, operador: operador ? operador.uid : null, operador_nome: operador ? operador.nome : null, data_hora: now(), detalhes: { acao: 'inclusao_manual', ambulancia_id: id, nome: grupo.nome } });
+    }); } catch (erro) {
+      if (erro && erro.code === 'permission-denied') {
+        const atual = await ref.get();
+        if (atual.exists && atual.data().status !== 'aguardando_retirada') throw new Error('Ambulância já foi congelada ou finalizada; não é possível incluir pacotes.');
+      }
+      throw erro;
+    }
+  }
+
+  async function congelarAmbulancia(id, conferidos, operador, confirmouFaltantes = false, composicaoEsperada = null) {
     const ref = col.devolucoes().doc(id);
     await db.runTransaction(async transaction => {
       const snap = await transaction.get(ref);
@@ -774,6 +813,7 @@
       }
       if (grupo.status !== 'aguardando_retirada') throw new Error('Ambulância não está disponível para conferência.');
       const ids = grupo.itens.map(item => item.id);
+      if (composicaoEsperada && (ids.length !== composicaoEsperada.length || ids.some((item, indice) => item !== composicaoEsperada[indice]))) throw new Error('A composição mudou; atualize a Ambulância antes de finalizar.');
       if (new Set(conferidos).size !== conferidos.length || conferidos.some(item => !ids.includes(item))) throw new Error('Conferência inválida.');
       if (conferidos.length < ids.length && !confirmouFaltantes) throw new Error('Confirme explicitamente os pacotes faltantes antes de finalizar.');
       transaction.set(ref, { status: 'finalizando', pacotes_conferidos: conferidos, pacotes_faltantes: ids.filter(item => !conferidos.includes(item)), processados: [], operador_conferencia: operador ? operador.uid : null, operador_conferencia_nome: operador ? operador.nome : null, conferencia_iniciada_em: now() }, { merge: true });
@@ -940,7 +980,7 @@
     getPacote, getPacotes, listPacotes, upsertPacote, importarPacote, deletePacote, deletePacotesByIds, clearCollection, setStatus, registrarFisico, registrarTentativa,
     addHistorico, operadoresRegistroFisico, historicoPacote, listHistorico, deleteHistorico, deleteHistoricoByIds,
     createDevolucao, nomeDevolucao, nomeDe, nomesDevolucoes, adicionarPacotesDevolucao, removerPacoteDevolucao, removerPacotesDevolucao, conferirDevolucao, gruposAbertosPorPacote, TAM_LOTE, getDevolucao, listDevolucoes, updateDevolucao, deleteDevolucao,
-    listAmbulancias, criarAmbulancia, congelarAmbulancia, finalizarAmbulancia,
+    listAmbulancias, criarAmbulancia, incluirPacoteAmbulancia, congelarAmbulancia, finalizarAmbulancia,
     getUsuario, listUsuarios, updateUsuario, ensureUsuario, addComprovante, listComprovantes, novoIdComprovante
   };
 })();

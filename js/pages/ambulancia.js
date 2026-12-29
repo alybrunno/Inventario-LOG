@@ -22,6 +22,11 @@
         const botao = el('button', { class: 'btn btn-ghost btn-sm', text: grupo.status === 'aguardando_retirada' ? 'Conferir' : grupo.status === 'finalizando' ? 'Retomar finalização' : 'Consultar' });
         botao.addEventListener('click', () => conferir(container, grupo));
         item.appendChild(botao);
+        if (grupo.status === 'aguardando_retirada' && (Auth.isOperador() || Auth.isSupervisor())) {
+          const adicionar = el('button', { class: 'btn btn-ghost btn-sm', text: 'Incluir pacote' });
+          adicionar.addEventListener('click', () => incluir(container, grupo));
+          item.appendChild(adicionar);
+        }
         if (grupo.exclusao_restrita === true && Auth.canDelete()) {
           const apagar = el('button', { class: 'btn btn-danger btn-sm', text: 'Apagar' });
           apagar.addEventListener('click', async () => {
@@ -39,6 +44,33 @@
         lista.appendChild(item);
       });
     } catch (e) { lista.innerHTML = `<p class="empty">Não foi possível carregar as Ambulâncias: ${escapeHtml(e.message || e)}</p>`; }
+  }
+
+  function incluir(container, grupo) {
+    if (!Auth.isOperador() && !Auth.isSupervisor()) return;
+    const body = el('div');
+    body.innerHTML = `<p>Inclua um pacote cadastrado por vez em <b>${escapeHtml(grupo.nome)}</b>.</p><p class="muted small">A rota aprovada não será recalculada; o pacote incluído não aparecerá no roteiro original.</p><label>ID do pacote <input id="amb-incluir-id" autocomplete="off" maxlength="200"></label><p id="amb-incluir-mensagem" role="status"></p>`;
+    let ocupada = false;
+    const input = $('#amb-incluir-id', body);
+    const mensagem = $('#amb-incluir-mensagem', body);
+    U.modal({ title: 'Incluir pacote — ' + grupo.nome, body, canClose: () => !ocupada, actions: [
+      { label: 'Fechar', class: 'btn-ghost' },
+      { label: 'Incluir pacote', class: 'btn-primary', keepOpen: true, onClick: async () => {
+        if (ocupada || (!Auth.isOperador() && !Auth.isSupervisor())) return false;
+        ocupada = true;
+        mensagem.textContent = 'Incluindo...';
+        try {
+          const pacoteId = normalizeId(input.value);
+          await DB.incluirPacoteAmbulancia(grupo.id, pacoteId, Auth.current());
+          mensagem.textContent = 'Pacote ' + pacoteId + ' incluído.';
+          input.value = '';
+          await listar(container);
+        } catch (e) { mensagem.textContent = e.message || String(e); }
+        finally { ocupada = false; }
+        return false;
+      } }
+    ] });
+    input.focus();
   }
 
   function criar(container) {
@@ -136,7 +168,7 @@
             if (faltantes.length && !await confirmDialog(`Finalizar com ${faltantes.length} pacote(s) faltante(s): ${faltantes.join(', ')}? Eles serão liberados e marcados como faltantes.`, { title: 'Confirmar faltantes' })) return false;
             finishSaving = Scanner.startSaving();
             if (!finishSaving) return false;
-            await DB.congelarAmbulancia(grupo.id, [...conferidos], Auth.current(), faltantes.length > 0);
+            await DB.congelarAmbulancia(grupo.id, [...conferidos], Auth.current(), faltantes.length > 0, ids);
           }
           if (!finishSaving) finishSaving = Scanner.startSaving();
           if (!finishSaving) return false;

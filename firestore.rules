@@ -180,7 +180,34 @@ service cloud.firestore {
         && conferenciaDepois(n.conferencia_id).status == 'concluida';
     }
 
-    // ---------- Ambulância: composição (itens) imutável após a criação; a conferência só avança estados ----------
+    // ---------- Ambulância: inclusão transacional antes da conferência; depois, a conferência só avança estados ----------
+    function incluiAmbulancia(id) {
+      let v = resource.data;
+      let n = request.resource.data;
+      let q = v.itens.size();
+      let item = n.itens[q];
+      let p = item.id;
+      let ip = /databases/$(database)/documents/indice/$(p);
+      let antigo = pacote(p);
+      let novo = pacoteDepois(p);
+      let ev = eventoDepois('amb_inc_' + id + '_' + p);
+      return v.status == 'aguardando_retirada' && n.status == v.status
+        && n.diff(v).affectedKeys().hasOnly(['itens']) && n.itens.size() == q + 1 && n.itens.size() <= 124
+        && n.itens[0:q] == v.itens && item.keys().hasOnly(['id', 'status_anterior']) && p is string
+        && !v.itens.hasAny([item]) && item.status_anterior == antigo.get('status', null)
+        && antigo.get('reserva_ativa', null) == null
+        && !(antigo.get('status', null) in ['Pacote Devolvido', 'Pacote Entregue', 'Pacote Resolvido'])
+        && novo.diff(antigo).affectedKeys().hasOnly(['status', 'reserva_ativa', 'atualizado_em'])
+        && novo.status == 'Ambulância aguardando retirada'
+        && novo.reserva_ativa == {'tipo': 'ambulancia', 'id': id, 'status_anterior': item.status_anterior}
+        && novo.atualizado_em == request.time
+        && ((!exists(ip) && !existsAfter(ip)) || (exists(ip) && existsAfter(ip) && indiceDepois(p) == indice(p)
+              && indice(p).grupos.size() <= 1 && (indice(p).grupos.size() == 0 || grupoFechado(indice(p).grupos[0]))))
+        && ev.tipo == 'ambulancia' && ev.id_pacote == p && ev.status_anterior == item.status_anterior
+        && ev.status_novo == novo.status && ev.operador == request.auth.uid && ev.data_hora == request.time
+        && ev.detalhes == {'acao': 'inclusao_manual', 'ambulancia_id': id, 'nome': v.nome};
+    }
+
     function congelaAmbulancia() {
       let n = request.resource.data;
       let v = resource.data;
@@ -295,7 +322,7 @@ service cloud.firestore {
     // devolucoes (inclui Ambulâncias).
     //  - Devolução: a composição (pacotes) só muda em lotes de até 20 itens, junto com o índice e o
     //    contador de controle; Operador e Supervisor não reabrem devolução concluída.
-    //  - Ambulância: a composição (itens) é imutável depois de criada.
+    //  - Ambulância: Operador e Supervisor podem acrescentar um pacote por transação antes da conferência.
     //  - Leitor: só grava a conferência (fechar a Devolução com um progresso concluído; congelar,
     //    processar e expedir a Ambulância). Nunca cria listas nem altera a composição.
     match /devolucoes/{id} {
@@ -303,7 +330,7 @@ service cloud.firestore {
       allow create: if ativo() && (criaAmbulancia() || criaDevolucao(id));
       allow update: if ativo() && resource.data.get('tipo', null) == 'ambulancia'
         && request.resource.data.get('tipo', null) == 'ambulancia'
-        && request.resource.data.itens == resource.data.itens;
+        && (request.resource.data.itens == resource.data.itens || incluiAmbulancia(id));
       allow update: if ativo() && resource.data.get('tipo', null) == null
         && request.resource.data.get('tipo', null) == null
         && (atualizaSemComposicao() || editaComposicao(id));

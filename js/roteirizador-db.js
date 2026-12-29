@@ -139,7 +139,7 @@
       const grupoSnap = await transacao.get(grupoRef);
       if (grupoSnap.exists) {
         const grupo = grupoSnap.data();
-        if (grupo.tipo !== 'ambulancia' || grupo.nome !== intencao.nome || grupo.motorista !== intencao.motorista || grupo.data_saida !== intencao.data_saida || JSON.stringify((grupo.itens || []).map(item => item.id)) !== JSON.stringify(ids) || !grupo.roteirizacao || grupo.roteirizacao.id !== id || grupo.roteirizacao.rota !== rotaId || grupo.roteirizacao.revisao !== intencao.revisao) throw new Error('Identificador de Ambulância associado a outra intenção.');
+        if (grupo.tipo !== 'ambulancia' || grupo.nome !== intencao.nome || grupo.motorista !== intencao.motorista || grupo.data_saida !== intencao.data_saida || JSON.stringify((grupo.itens || []).slice(0, ids.length).map(item => item.id)) !== JSON.stringify(ids) || !grupo.roteirizacao || grupo.roteirizacao.id !== id || grupo.roteirizacao.rota !== rotaId || grupo.roteirizacao.revisao !== intencao.revisao) throw new Error('Identificador de Ambulância associado a outra intenção.');
         if (rota.estado !== 'aprovado') throw new Error('Grupo existente sem confirmação atômica; procure suporte.');
         return intencao.id;
       }

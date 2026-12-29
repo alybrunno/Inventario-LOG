@@ -128,8 +128,18 @@
       if (!atual) return;
       if (mapa) { mapa.remove(); mapa = null; }
       const dados = atual.dados;
+      const sequencias = new Map(), nomesRotas = new Map();
+      dados.rotas.forEach(rota => {
+        const chave = RoteirizadorCore.cidadeChave(rota.cidade);
+        const numero = (sequencias.get(chave) || 0) + 1;
+        sequencias.set(chave, numero);
+        const nome = typeof rota.nome === 'string' ? rota.nome.trim() : '';
+        const padrao = RoteirizadorCore.cidadeChave(nome);
+        const generico = !nome || padrao === 'rascunho' || padrao === RoteirizadorCore.cidadeChave(`${rota.cidade} — rascunho`);
+        nomesRotas.set(rota.id, !generico ? nome : `${rota.cidade} — ${rota.estado === 'rascunho' ? `Rascunho ${numero}` : rota.estado}`);
+      });
       const pendencias = Array.isArray(dados.pendencias) ? dados.pendencias : [];
-      conteudo.innerHTML = `<p>${(dados.avisos || []).map(escapeHtml).join(' ')}</p>${pendencias.length ? `<details><summary>Pendências do arquivo (${pendencias.length})</summary><ul>${pendencias.map(item => `<li>${escapeHtml(item.id || 'ID ausente')}${item.linha ? ` (linha ${item.linha})` : ''}: ${escapeHtml((item.erros || []).join(', '))}</li>`).join('')}</ul></details>` : ''}<p class="muted small">O mapa usa tiles externos; o provedor pode identificar a área visualizada. Não representa itinerário viário.</p><label>Rota do mapa <select id="roteiro-mapa-rota">${dados.rotas.map(rota => `<option value="${escapeHtml(rota.id)}">${escapeHtml(rota.cidade)} — ${escapeHtml(rota.estado)}</option>`).join('')}</select></label><div id="roteiro-mapa" style="height:300px;max-width:100%"></div><div id="roteiro-rotas"></div><h4>Não alocados</h4><div id="roteiro-nao-alocados"></div>`;
+      conteudo.innerHTML = `<p>${(dados.avisos || []).map(escapeHtml).join(' ')}</p>${pendencias.length ? `<details><summary>Pendências do arquivo (${pendencias.length})</summary><ul>${pendencias.map(item => `<li>${escapeHtml(item.id || 'ID ausente')}${item.linha ? ` (linha ${item.linha})` : ''}: ${escapeHtml((item.erros || []).join(', '))}</li>`).join('')}</ul></details>` : ''}<p class="muted small">O mapa usa tiles externos; o provedor pode identificar a área visualizada. Não representa itinerário viário.</p><label>Rota do mapa <select id="roteiro-mapa-rota">${dados.rotas.map(rota => `<option value="${escapeHtml(rota.id)}">${escapeHtml(nomesRotas.get(rota.id))}</option>`).join('')}</select></label><div id="roteiro-mapa" style="height:300px;max-width:100%"></div><div id="roteiro-rotas"></div><h4>Não alocados</h4><div id="roteiro-nao-alocados"></div>`;
       const rotasArea = $('#roteiro-rotas', conteudo), naoAlocados = $('#roteiro-nao-alocados', conteudo);
       const adicionar = el('form');
       adicionar.innerHTML = '<h4>Adicionar pacote cadastrado</h4><label>ID <input name="id" required></label><label>Cidade <input name="cidade" required></label><label>Bairro <input name="bairro"></label><label>Rua <input name="rua"></label><label>Número <input name="numero"></label><label>CEP <input name="cep"></label><label>Latitude <input name="latitude" required></label><label>Longitude <input name="longitude" required></label><button class="btn btn-primary">Adicionar aos não alocados</button>';
@@ -185,7 +195,7 @@
         const rotaAtual = pacote.rota && dados.rotas.find(rota => rota.id === pacote.rota);
         if (rotaAtual && rotaAtual.estado !== 'rascunho') { destino.appendChild(linha); return; }
         const select = el('select', { class: 'roteiro-pacote-select', 'aria-label': 'Mover pacote ' + pacote.id });
-        select.innerHTML = `<option value="">Não alocado</option>${dados.rotas.filter(rota => rota.estado === 'rascunho' && RoteirizadorCore.cidadeChave(rota.cidade) === RoteirizadorCore.cidadeChave(pacote.cidade)).map(rota => `<option value="${escapeHtml(rota.id)}">${escapeHtml(rota.cidade)} — ${escapeHtml(rota.id)}</option>`).join('')}`;
+        select.innerHTML = `<option value="">Não alocado</option>${dados.rotas.filter(rota => rota.estado === 'rascunho' && RoteirizadorCore.cidadeChave(rota.cidade) === RoteirizadorCore.cidadeChave(pacote.cidade)).map(rota => `<option value="${escapeHtml(rota.id)}">${escapeHtml(nomesRotas.get(rota.id))}</option>`).join('')}`;
         select.value = pacote.rota || '';
         select.addEventListener('change', async () => {
           const anterior = pacote.rota, destinoRota = select.value || null;
@@ -215,7 +225,7 @@
       }
       dados.rotas.forEach(rota => {
         const bloco = el('section', { class: 'card' });
-        bloco.innerHTML = `<h4>${escapeHtml(rota.cidade)} · ${escapeHtml(rota.estado)}</h4><div class="roteiro-pacotes"></div>`;
+        bloco.innerHTML = `<h4>${escapeHtml(nomesRotas.get(rota.id))}</h4><div class="roteiro-pacotes"></div>`;
         $('.roteiro-pacotes', bloco).dataset.rotaId = rota.id;
         const itens = dados.pacotes.filter(pacote => pacote.rota === rota.id);
         const avisoSobra = cartaoSobra(rota, itens);

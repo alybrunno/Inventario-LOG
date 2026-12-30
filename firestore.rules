@@ -107,8 +107,10 @@ service cloud.firestore {
     }
     function criaAmbulancia() {
       let n = request.resource.data;
-      return n.keys().hasOnly(['tipo', 'exclusao_restrita', 'nome', 'motorista', 'data_saida', 'status', 'itens', 'roteirizacao', 'criada_em', 'operador_criacao', 'operador_criacao_nome'])
-        && n.tipo == 'ambulancia' && n.exclusao_restrita == true && n.status == 'aguardando_retirada' && n.itens is list;
+      return n.keys().hasOnly(['tipo', 'exclusao_restrita', 'nome', 'motorista', 'motorista_chave', 'data_saida', 'status', 'itens', 'roteirizacao', 'criada_em', 'operador_criacao', 'operador_criacao_nome'])
+        && n.tipo == 'ambulancia' && n.exclusao_restrita == true && n.status == 'aguardando_retirada' && n.itens is list
+        && n.motorista_chave is string && exists(/databases/$(database)/documents/motoristas/$(n.motorista_chave))
+        && get(/databases/$(database)/documents/motoristas/$(n.motorista_chave)).data.nome == n.motorista;
     }
 
     // ---------- Conferência (Leitor, Operador e Supervisor usam o mesmo caminho) ----------
@@ -312,19 +314,120 @@ service cloud.firestore {
             || getAfter(/databases/$(database)/documents/devolucoes/$(g)).data.revisao == get(/databases/$(database)/documents/devolucoes/$(g)).data.get('revisao', 0) + 1);
     }
 
+    match /lotes/{id} {
+      allow read: if ativo();
+      allow create: if ativo() && request.resource.data == {'status': 'aberto', 'operador': request.auth.uid};
+      allow update: if ativo() && resource.data.operador == request.auth.uid
+        && resource.data.status == 'aberto' && request.resource.data == {'status': 'encerrado', 'operador': request.auth.uid};
+      allow delete: if false;
+    }
+
+    function loteAberto(id) {
+      let p = /databases/$(database)/documents/lotes/$(id);
+      return getAfter(p).data.status == 'aberto' && getAfter(p).data.operador == request.auth.uid;
+    }
+
+    function grupoInativo(id) {
+      let p = /databases/$(database)/documents/devolucoes/$(id);
+      return (!exists(p) && !existsAfter(p)) || (exists(p) && existsAfter(p)
+        && (get(p).data.get('tipo', null) == 'ambulancia' ? get(p).data.status == 'expedida' : get(p).data.status != 'aberta')
+        && (getAfter(p).data.get('tipo', null) == 'ambulancia' ? getAfter(p).data.status == 'expedida' : getAfter(p).data.status != 'aberta'));
+    }
+
+    function indiceLivre(id, podeRemover) {
+      let p = /databases/$(database)/documents/indice/$(id);
+      return (!exists(p) && !existsAfter(p)) || (exists(p)
+        && ((existsAfter(p) && get(p).data == getAfter(p).data) || (podeRemover && !existsAfter(p)))
+        && get(p).data.grupos.size() <= 1 && (get(p).data.grupos.size() == 0 || grupoInativo(get(p).data.grupos[0])));
+    }
+
+    function restauracaoSemDesfazimento() {
+      let id = resource.data.get('ultima_leitura_lote', '__sem_leitura__');
+      let p = /databases/$(database)/documents/comprovantes/$(id is string ? id : '__sem_leitura__');
+      return id is string && exists(p) && get(p).data.get('estado_anterior', null) is map
+        && request.resource.data == get(p).data.estado_anterior
+        && !desfazimentoValido(id, get(p).data);
+    }
+
+    function registroReversivel(id) {
+      let c = request.resource.data;
+      let p = /databases/$(database)/documents/pacotes/$(c.id_pacote);
+      let e = /databases/$(database)/documents/historico/$(c.get('evento_registro_id', '__invalido__'));
+      return c.tipo == 'insucesso_registro' && c.leitura_id is string
+        && c.sessao_id is string && loteAberto(c.sessao_id)
+        && c.motorista_chave is string && exists(/databases/$(database)/documents/motoristas/$(c.motorista_chave))
+        && get(/databases/$(database)/documents/motoristas/$(c.motorista_chave)).data.nome == c.motorista
+        && c.estado_posterior is map && c.estado_posterior.ultima_leitura_lote == id && c.estado_posterior.motorista == c.motorista
+        && (c.estado_anterior == null || c.estado_anterior != c.estado_posterior)
+        && c.evento_registro_id is string && c.evento_registro_id == 'registro_' + c.leitura_id
+        && !exists(e) && existsAfter(e) && getAfter(e).data.tipo == 'registro_fisico'
+        && getAfter(e).data.id_pacote == c.id_pacote && getAfter(e).data.operador == request.auth.uid
+        && getAfter(e).data.data_hora == request.time && getAfter(e).data.detalhes.comprovante_id == id
+        && getAfter(e).data.detalhes.sessao_id == c.sessao_id && getAfter(e).data.detalhes.leitura_id == c.leitura_id
+        && (c.estado_anterior == null ? !exists(p) : exists(p) && get(p).data == c.estado_anterior)
+        && getAfter(p).data == c.estado_posterior
+        && getAfter(/databases/$(database)/documents/controle_leitura/$(c.id_pacote)).data.leitura_id == c.leitura_id
+        && getAfter(/databases/$(database)/documents/controle_leitura/$(c.id_pacote)).data.comprovante_id == id;
+    }
+    function desfazimentoValido(id, c) {
+      let p = /databases/$(database)/documents/pacotes/$(c.id_pacote);
+      let e = /databases/$(database)/documents/historico/$('desfeito_' + c.leitura_id);
+      let controle = /databases/$(database)/documents/controle_leitura/$(c.id_pacote);
+      let original = /databases/$(database)/documents/historico/$(c.get('evento_registro_id', '__invalido__'));
+      return c.tipo == 'insucesso_registro' && c.leitura_id is string
+        && c.get('evento_registro_id', null) is string && c.evento_registro_id == 'registro_' + c.leitura_id
+        && exists(original) && get(original).data.tipo == 'registro_fisico'
+        && get(original).data.id_pacote == c.id_pacote && get(original).data.detalhes.comprovante_id == id
+        && get(original).data.detalhes.sessao_id == c.sessao_id && get(original).data.detalhes.leitura_id == c.leitura_id
+        && c.sessao_id is string && loteAberto(c.sessao_id)
+        && c.keys().hasAll(['estado_anterior', 'estado_posterior']) && indiceLivre(c.id_pacote, c.estado_anterior == null)
+        && exists(p) && get(p).data.get('reserva_ativa', null) == null && get(p).data == c.estado_posterior
+        && exists(controle) && get(controle).data.leitura_id == c.leitura_id && get(controle).data.comprovante_id == id
+        && getAfter(controle).data.leitura_id == null && getAfter(controle).data.comprovante_id == null
+        && (c.estado_anterior == null ? !existsAfter(p) : existsAfter(p) && getAfter(p).data == c.estado_anterior)
+        && existsAfter(e) && getAfter(e).data.tipo == 'leitura_desfeita' && getAfter(e).data.data_hora == request.time
+        && getAfter(e).data.id_pacote == c.id_pacote && getAfter(e).data.detalhes.comprovante_id == id
+        && getAfter(e).data.operador == request.auth.uid;
+    }
+
     // pacotes: operador e supervisor ativos leem/escrevem; só supervisor apaga (RN-12).
     // O Leitor só altera um pacote junto com a conferência que o autoriza (progresso da conferência
     // de Devolução ou conferência de Ambulância em andamento) e o evento de histórico correspondente.
     match /pacotes/{id} {
       allow read: if ativo() || leitor();
       allow create: if ativo();
-      allow update: if ativo()
+      allow update: if (ativo() && (resource.data.get('ultima_leitura_lote', null) == request.resource.data.get('ultima_leitura_lote', null)
+          || !restauracaoSemDesfazimento()))
         || (leitor() && request.resource.data.get('ultima_conferencia', null) is string
             && opDev(request.resource.data.ultima_conferencia, id))
         || (leitor() && resource.data.get('reserva_ativa', null) != null
             && resource.data.reserva_ativa.tipo == 'ambulancia'
             && opAmb(resource.data.reserva_ativa.id, id));
-      allow delete: if sup();
+      allow delete: if sup() || (ativo() && resource.data.get('ultima_leitura_lote', null) is string
+        && exists(/databases/$(database)/documents/comprovantes/$(resource.data.ultima_leitura_lote))
+        && get(/databases/$(database)/documents/comprovantes/$(resource.data.ultima_leitura_lote)).data.id_pacote == id
+        && get(/databases/$(database)/documents/comprovantes/$(resource.data.ultima_leitura_lote)).data.estado_anterior == null
+        && resource.data == get(/databases/$(database)/documents/comprovantes/$(resource.data.ultima_leitura_lote)).data.estado_posterior
+        && !existsAfter(/databases/$(database)/documents/comprovantes/$(resource.data.ultima_leitura_lote))
+        && desfazimentoValido(resource.data.ultima_leitura_lote, get(/databases/$(database)/documents/comprovantes/$(resource.data.ultima_leitura_lote)).data));
+    }
+
+    match /controle_leitura/{id} {
+      allow read: if ativo();
+      allow create, update: if ativo()
+        && request.resource.data.keys().hasOnly(['leitura_id', 'comprovante_id', 'revisao'])
+        && request.resource.data.revisao is int
+        && request.resource.data.revisao == (resource == null ? 1 : resource.data.revisao + 1)
+        && ((request.resource.data.leitura_id is string && request.resource.data.comprovante_id is string
+              && !exists(/databases/$(database)/documents/comprovantes/$(request.resource.data.comprovante_id))
+              && existsAfter(/databases/$(database)/documents/comprovantes/$(request.resource.data.comprovante_id))
+              && getAfter(/databases/$(database)/documents/comprovantes/$(request.resource.data.comprovante_id)).data.id_pacote == id
+              && getAfter(/databases/$(database)/documents/comprovantes/$(request.resource.data.comprovante_id)).data.leitura_id == request.resource.data.leitura_id)
+          || (resource != null && request.resource.data.leitura_id == null && request.resource.data.comprovante_id == null
+              && resource.data.comprovante_id is string
+              && exists(/databases/$(database)/documents/comprovantes/$(resource.data.comprovante_id))
+              && !existsAfter(/databases/$(database)/documents/comprovantes/$(resource.data.comprovante_id))
+              && desfazimentoValido(resource.data.comprovante_id, get(/databases/$(database)/documents/comprovantes/$(resource.data.comprovante_id)).data)));
     }
 
     // devolucoes (inclui Ambulâncias).
@@ -369,7 +472,13 @@ service cloud.firestore {
           || (getAfter(/databases/$(database)/documents/devolucoes/$(request.resource.data.grupo_alterado)).data.tipo_alteracao == 'remover'
               && resource.data.grupos.hasAny([request.resource.data.grupo_alterado])
               && request.resource.data.grupos.toSet() == resource.data.grupos.toSet().difference([request.resource.data.grupo_alterado].toSet())));
-      allow delete: if sup();
+      allow delete: if sup() || (ativo() && exists(/databases/$(database)/documents/pacotes/$(id))
+        && !existsAfter(/databases/$(database)/documents/pacotes/$(id))
+        && pacote(id).get('ultima_leitura_lote', null) is string
+        && exists(/databases/$(database)/documents/comprovantes/$(pacote(id).ultima_leitura_lote))
+        && get(/databases/$(database)/documents/comprovantes/$(pacote(id).ultima_leitura_lote)).data.id_pacote == id
+        && get(/databases/$(database)/documents/comprovantes/$(pacote(id).ultima_leitura_lote)).data.estado_anterior == null
+        && !existsAfter(/databases/$(database)/documents/comprovantes/$(pacote(id).ultima_leitura_lote)));
     }
 
     // contadores_devolucao/{aaaa-mm-dd}: sequência diária do nome amigável; só avança de 1 em 1.
@@ -413,9 +522,27 @@ service cloud.firestore {
 
     // historico: trilha de auditoria. Quem está ativo cria e lê; ninguém altera; só supervisor apaga (lixeira, exclusão selecionada e Limpeza total).
     // O Leitor só cria o evento de um pacote conferido no mesmo lote que o autoriza.
+    function historicoDesfazimentoValido(id) {
+      let detalhes = request.resource.data.get('detalhes', {});
+      let recibo = detalhes.get('comprovante_id', null);
+      let p = /databases/$(database)/documents/comprovantes/$(recibo is string ? recibo : '__invalido__');
+      let original = /databases/$(database)/documents/historico/$('registro_' + detalhes.get('leitura_id', '__invalido__'));
+      return recibo is string && exists(p) && !existsAfter(p)
+        && get(p).data.evento_registro_id == 'registro_' + get(p).data.leitura_id
+        && exists(original) && get(original).data.tipo == 'registro_fisico'
+        && get(original).data.id_pacote == get(p).data.id_pacote && get(original).data.detalhes.comprovante_id == recibo
+        && get(original).data.detalhes.sessao_id == get(p).data.sessao_id && get(original).data.detalhes.leitura_id == get(p).data.leitura_id
+        && get(p).data.leitura_id is string && id == 'desfeito_' + get(p).data.leitura_id
+        && get(p).data.id_pacote == request.resource.data.id_pacote
+        && get(p).data.sessao_id == detalhes.get('sessao_id', null)
+        && get(p).data.leitura_id == detalhes.get('leitura_id', null)
+        && request.resource.data.operador == request.auth.uid
+        && request.resource.data.data_hora == request.time;
+    }
+
     match /historico/{id} {
       allow read: if ativo() || leitor();
-      allow create: if ativo()
+      allow create: if (ativo() && (request.resource.data.get('tipo', null) != 'leitura_desfeita' || historicoDesfazimentoValido(id)))
         || (leitor() && request.resource.data.get('detalhes', {}).get('conferencia_id', null) is string
             && id == request.resource.data.detalhes.conferencia_id + '_' + request.resource.data.id_pacote
             && opDev(request.resource.data.detalhes.conferencia_id, request.resource.data.id_pacote))
@@ -430,7 +557,7 @@ service cloud.firestore {
     // O Leitor só emite o comprovante de uma Devolução já conferida, com os pacotes conferidos dela.
     match /comprovantes/{id} {
       allow read: if ativo();
-      allow create: if ativo()
+      allow create: if (ativo() && (!request.resource.data.keys().hasAny(['estado_anterior', 'estado_posterior']) || registroReversivel(id)))
         || (leitor() && request.resource.data.keys().hasOnly(['id', 'emitido_em', 'tipo', 'pacotes', 'operador', 'devolucao_id'])
             && request.resource.data.id == id && request.resource.data.tipo == 'devolucao'
             && request.resource.data.operador == request.auth.uid && request.resource.data.emitido_em == request.time
@@ -438,7 +565,7 @@ service cloud.firestore {
             && grupo(request.resource.data.devolucao_id).get('tipo', null) == null
             && grupo(request.resource.data.devolucao_id).status in ['conferida', 'conferida_com_faltantes']
             && request.resource.data.pacotes == grupo(request.resource.data.devolucao_id).pacotes_conferidos);
-      allow delete: if sup();
+      allow delete: if sup() || (ativo() && desfazimentoValido(id, resource.data));
     }
 
     // roteirizacoes: planejamento completo serializado; supervisor pode apagar

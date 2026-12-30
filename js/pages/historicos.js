@@ -23,7 +23,8 @@
         <div class="row">
           <label>De <input type="date" id="hist-desde" /></label>
           <label>Até <input type="date" id="hist-ate" value="${todayISO()}" /></label>
-          <label id="hist-busca-label" hidden>Pacote ou motorista <input type="search" id="hist-busca" placeholder="Buscar" /></label>
+          <label id="hist-busca-label" hidden>Pacote <input type="search" id="hist-busca" placeholder="Buscar pacote" /></label>
+          <label id="hist-motorista-label" hidden>Motorista <input id="hist-motorista" list="hist-motoristas" placeholder="Busque ou selecione" autocomplete="off" /><datalist id="hist-motoristas"></datalist></label>
           <label style="align-self:end">&nbsp;<button class="btn btn-ghost btn-block" id="hist-filtrar">Filtrar</button></label>
         </div>
       </div>
@@ -58,12 +59,24 @@
     try {
       const documentos = await DB.listComprovantes();
       if (activeTab !== 'comprovantes') return;
+      const cadastrados = await DB.listMotoristas();
+      const todosGrupos = Receipts.agruparComprovantes(documentos.filter(doc => doc.tipo === 'insucesso' || doc.tipo === 'insucesso_registro'));
+      const porChave = new Map();
+      [...cadastrados, ...todosGrupos.map(grupo => grupo.motorista)].forEach(nome => {
+        const chave = DB.normalizarMotorista(nome);
+        if (chave && !porChave.has(chave)) porChave.set(chave, nome);
+      });
+      const motoristas = [...porChave.values()];
+      $('#hist-motoristas', container).innerHTML = motoristas.map(nome => `<option value="${escapeHtml(nome)}"></option>`).join('');
       const busca = $('#hist-busca', container).value.trim().toLocaleLowerCase('pt-BR');
+      const motoristaInformado = $('#hist-motorista', container).value.trim();
+      const motorista = motoristas.find(nome => DB.normalizarMotorista(nome) === DB.normalizarMotorista(motoristaInformado));
+      if (motoristaInformado && !motorista) { area.innerHTML = '<p class="empty">Selecione um motorista da lista de comprovantes ou cadastrados.</p>'; return; }
       const inicio = desde ? new Date(desde + 'T00:00:00').getTime() : null;
       const fim = ate ? new Date(ate + 'T23:59:59.999').getTime() : null;
-      const grupos = Receipts.agruparComprovantes(documentos.filter(doc => doc.tipo === 'insucesso' || doc.tipo === 'insucesso_registro')).filter(grupo => {
+      const grupos = todosGrupos.filter(grupo => {
         const data = Receipts.instante(grupo.dataHora);
-        return (!data || ((!inicio || data >= inicio) && (!fim || data <= fim))) && (!busca || grupo.motorista.toLocaleLowerCase('pt-BR').includes(busca) || grupo.pacotes.some(p => String(p.id).toLocaleLowerCase('pt-BR').includes(busca)));
+        return (!data || ((!inicio || data >= inicio) && (!fim || data <= fim))) && (!busca || grupo.pacotes.some(p => String(p.id).toLocaleLowerCase('pt-BR').includes(busca))) && (!motorista || DB.normalizarMotorista(grupo.motorista) === DB.normalizarMotorista(motorista));
       });
       area.innerHTML = '<p class="muted small">Agrupados por sessão e motorista; período pela primeira confirmação. Comprovantes antigos podem ter dados incompletos.</p>';
       if (!grupos.length) { area.innerHTML += '<p class="empty">Nenhum comprovante encontrado.</p>'; return; }
@@ -86,6 +99,7 @@
     $('#hist-eventos', container).hidden = comprovantes;
     $('#hist-comprovantes', container).hidden = !comprovantes;
     $('#hist-busca-label', container).hidden = !comprovantes;
+    $('#hist-motorista-label', container).hidden = !comprovantes;
     if (comprovantes) return loadComprovantes(container, desde, ate);
     const body = $('#hist-body', container);
     body.innerHTML = '<tr><td colspan="8" class="empty">Carregando...</td></tr>';
@@ -111,7 +125,7 @@
     }
 
     const tipoLabel = {
-      importacao_sistematica: 'Importação', motivo_preenchido_importacao: 'Motivo preenchido pela importação', registro_fisico: 'Reg. Físico', tentativa_entrega: 'Tentativa de entrega', segunda_tentativa: '2ª tentativa',
+      importacao_sistematica: 'Importação', motivo_preenchido_importacao: 'Motivo preenchido pela importação', registro_fisico: 'Reg. Físico', leitura_desfeita: 'Leitura desfeita', tentativa_entrega: 'Tentativa de entrega', segunda_tentativa: '2ª tentativa',
       devolucao: 'Devolução', ambulancia: 'Ambulância', atualizacao_lote: 'Lote', exclusao: 'Exclusão'
     };
 

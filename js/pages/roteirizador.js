@@ -3,6 +3,7 @@
   let encerrar = null;
 
   async function render(container) {
+    const motoristas = await DB.listMotoristas();
     if (encerrar) { encerrar(); encerrar = null; }
     container.innerHTML = `<h2 class="page-title">Roteirizador</h2><div class="card"><p>Os rascunhos são compartilhados e não reservam nem alteram pacotes. Endereços ficam apenas no roteirizador. A limpeza geral não apaga estes rascunhos.</p><label>Arquivo CSV <input id="roteiro-arquivo" type="file" accept=".csv,text/csv"></label><label>Meta por rota <input id="roteiro-meta" type="number" min="1" value="5"></label><button id="roteiro-gerar" class="btn btn-primary">Gerar planejamento</button><div id="roteiro-pendencias" aria-live="polite"></div></div><div class="card"><h3>Planejamentos compartilhados</h3><div id="roteiro-lista">Carregando...</div><button id="roteiro-mais" class="btn btn-ghost" hidden>Mais planejamentos</button></div><div id="roteiro-aberto"></div>`;
     const lista = $('#roteiro-lista', container), mais = $('#roteiro-mais', container);
@@ -20,7 +21,7 @@
           const linha = el('div', { class: 'list-item roteiro-planejamento-item' });
           linha.innerHTML = `<span class="grow roteiro-planejamento-resumo"><strong>${escapeHtml(item.estado || 'rascunho')}</strong> · ${escapeHtml(fmtDateTime(item.atualizada_em))}<br>${escapeHtml(item.criado_por_nome || 'Operador não informado')} · ${item.total_pacotes} pacote(s) · ${item.total_rotas} rota(s)</span>`;
           const botao = el('button', { class: 'btn btn-ghost', text: 'Abrir' });
-          botao.addEventListener('click', () => abrir(container, item.id));
+          botao.addEventListener('click', () => abrir(container, item.id, motoristas));
           linha.appendChild(botao);
           if (Auth.canDelete()) {
             const apagar = el('button', { class: 'btn btn-danger btn-sm', text: 'Apagar' });
@@ -76,7 +77,7 @@
         const operador = Auth.current();
         const dados = { criado_por: operador ? operador.uid : '', criado_por_nome: operador ? operador.nome : '', pacotes: elegiveis, rotas, avisos: resultado.avisos, pendencias: leitura.invalidos };
         const id = await RoteirizadorDB.criar(dados);
-        toast('Planejamento compartilhado criado.', 'ok'); await listar(true); abrir(container, id);
+        toast('Planejamento compartilhado criado.', 'ok'); await listar(true); abrir(container, id, motoristas);
       } catch (erro) { toast(mensagem(erro), 'error', 8000); }
       finally { botao.disabled = false; }
     });
@@ -88,7 +89,7 @@
     return erro && erro.message || 'Não foi possível comunicar com o serviço.';
   }
 
-  function abrir(container, id) {
+  function abrir(container, id, motoristas) {
     if (encerrar) encerrar();
     const area = $('#roteiro-aberto', container);
     area.dataset.planejamentoId = id;
@@ -140,6 +141,10 @@
       });
       const pendencias = Array.isArray(dados.pendencias) ? dados.pendencias : [];
       conteudo.innerHTML = `<p>${(dados.avisos || []).map(escapeHtml).join(' ')}</p>${pendencias.length ? `<details><summary>Pendências do arquivo (${pendencias.length})</summary><ul>${pendencias.map(item => `<li>${escapeHtml(item.id || 'ID ausente')}${item.linha ? ` (linha ${item.linha})` : ''}: ${escapeHtml((item.erros || []).join(', '))}</li>`).join('')}</ul></details>` : ''}<p class="muted small">O mapa usa tiles externos; o provedor pode identificar a área visualizada. Não representa itinerário viário.</p><label>Rota do mapa <select id="roteiro-mapa-rota">${dados.rotas.map(rota => `<option value="${escapeHtml(rota.id)}">${escapeHtml(nomesRotas.get(rota.id))}</option>`).join('')}</select></label><div id="roteiro-mapa" style="height:300px;max-width:100%"></div><div id="roteiro-rotas"></div><h4>Não alocados</h4><div id="roteiro-nao-alocados"></div>`;
+      const listaMotoristas = el('datalist', { id: 'roteiro-motoristas' });
+      listaMotoristas.innerHTML = motoristas.map(nome => `<option value="${escapeHtml(nome)}"></option>`).join('');
+      conteudo.appendChild(listaMotoristas);
+      if (!motoristas.length) { const aviso = el('p', { class: 'muted', text: 'Peça ao Supervisor para cadastrar motoristas.' }); conteudo.appendChild(aviso); }
       const rotasArea = $('#roteiro-rotas', conteudo), naoAlocados = $('#roteiro-nao-alocados', conteudo);
       const adicionar = el('form');
       adicionar.innerHTML = '<h4>Adicionar pacote cadastrado</h4><label>ID <input name="id" required></label><label>Cidade <input name="cidade" required></label><label>Bairro <input name="bairro"></label><label>Rua <input name="rua"></label><label>Número <input name="numero"></label><label>CEP <input name="cep"></label><label>Latitude <input name="latitude" required></label><label>Longitude <input name="longitude" required></label><button class="btn btn-primary">Adicionar aos não alocados</button>';
@@ -233,10 +238,12 @@
         itens.forEach(pacote => pacoteLinha(pacote, $('.roteiro-pacotes', bloco)));
         if (rota.estado === 'rascunho') {
           const form = el('form');
-          form.innerHTML = '<label>Nome da Ambulância <input name="nome" required></label><label>Motorista <input name="motorista" required></label><label>Data de saída <input name="data" type="date" required></label><button class="btn btn-primary">Aprovar Ambulância</button>';
+          form.innerHTML = `<label>Nome da Ambulância <input name="nome" required></label><label>Motorista <input name="motorista" list="roteiro-motoristas" placeholder="Busque ou selecione" autocomplete="off" required></label><label>Data de saída <input name="data" type="date" required></label><button class="btn btn-primary">Aprovar Ambulância</button>`;
           form.addEventListener('input', () => marcarSujo(form));
           form.addEventListener('submit', async evento => {
             evento.preventDefault();
+            const motorista = motoristas.find(nome => DB.normalizarMotorista(nome) === DB.normalizarMotorista(form.elements.motorista.value));
+            if (!motorista) { estado.textContent = 'Selecione um motorista cadastrado.'; return; }
             const excedente = RoteirizadorCore.excedenteRota(rota, dados.pacotes);
             let aceitarSobra = false;
             if (RoteirizadorCore.sobraPendente(rota, dados.pacotes)) {
@@ -245,7 +252,7 @@
             }
             const botao = $('button', form); botao.disabled = true; atualizar.disabled = true;
             try {
-              const salvo = await RoteirizadorDB.congelar(id, atual.revisao, rota.id, { nome: form.elements.nome.value, motorista: form.elements.motorista.value, data_saida: form.elements.data.value }, aceitarSobra);
+              const salvo = await RoteirizadorDB.congelar(id, atual.revisao, rota.id, { nome: form.elements.nome.value, motorista, data_saida: form.elements.data.value }, aceitarSobra);
               const intencaoId = salvo.dados.rotas.find(item => item.id === rota.id).intencao.id;
               aplicarSalvo(salvo);
               await RoteirizadorDB.aprovar(id, rota.id, intencaoId); estado.textContent = 'Ambulância criada.';

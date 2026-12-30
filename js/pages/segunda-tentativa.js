@@ -7,6 +7,7 @@
   };
 
   async function render(container) {
+    const motoristas = await DB.listMotoristas();
     const sessao = [];
     let sequencia = 0;
     container.innerHTML = `<h2 class="page-title">Nova Tentativa</h2>
@@ -47,7 +48,7 @@
         }
         const numero = numeroAtual + 1;
         area.innerHTML = `<p><b>Pacote:</b> ${escapeHtml(id)} ${statusBadge(pacote.status)}</p><p><b>Próxima saída: ${numero}ª tentativa</b></p><form id="segunda-dados">
-          <label>Motorista <input id="segunda-motorista" required /></label>
+          <label>Motorista <input id="segunda-motorista" list="segunda-motoristas" placeholder="Busque ou selecione" autocomplete="off" required /><datalist id="segunda-motoristas">${motoristas.map(nome => `<option value="${escapeHtml(nome)}"></option>`).join('')}</datalist></label>${motoristas.length ? '' : '<p class="muted">Peça ao Supervisor para cadastrar motoristas.</p>'}
           <label>Data da rota <input id="segunda-data" type="date" required value="${hoje()}" /></label>
           <label>Transportadora <select id="segunda-transp" required><option value="">Selecione</option>${U.TRANSPORTADORAS.map(transportadora => `<option value="${escapeHtml(transportadora)}">${escapeHtml(transportadora)}</option>`).join('')}</select></label>
           <label>Rota (opcional) <input id="segunda-rota" /></label>
@@ -59,11 +60,13 @@
           event.preventDefault();
           const botao = form.querySelector('button');
           if (botao.disabled) return;
+          const motorista = motoristas.find(nome => DB.normalizarMotorista(nome) === DB.normalizarMotorista($('#segunda-motorista', form).value));
+          if (!motorista) { toast('Selecione um motorista cadastrado.', 'warn'); return; }
           const finishSaving = Scanner.startSaving();
           if (!finishSaving) return;
           botao.disabled = true;
           try {
-            const salvo = await DB.registrarTentativa(id, { tentativa_numero: numero, motorista: $('#segunda-motorista', form).value, data_rota: $('#segunda-data', form).value, transportadora: $('#segunda-transp', form).value, rota: $('#segunda-rota', form).value, observacao: $('#segunda-observacao', form).value }, Auth.current());
+            const salvo = await DB.registrarTentativa(id, { tentativa_numero: numero, motorista, data_rota: $('#segunda-data', form).value, transportadora: $('#segunda-transp', form).value, rota: $('#segunda-rota', form).value, observacao: $('#segunda-observacao', form).value }, Auth.current());
             const instante = new Date();
             sessao.push({ ...salvo, ultima_tentativa_em: instante, [numero === 2 ? 'segunda_tentativa_em' : 'terceira_tentativa_em']: instante });
             $('#segunda-count', container).textContent = sessao.length;

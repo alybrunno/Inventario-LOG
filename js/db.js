@@ -310,12 +310,41 @@
     return `lote_${chaveSessao.length}_${chaveSessao}_${encodeURIComponent(normalizeId(id))}`;
   }
 
+  async function abrirLote(sessao, operador) {
+    const ref = db.collection('lotes').doc(sessao);
+    return db.runTransaction(async transaction => {
+      const snap = await transaction.get(ref);
+      if (snap.exists) {
+        if (snap.data().status === 'encerrado' && snap.data().operador === operador.uid) throw Object.assign(new Error('O lote já foi encerrado.'), { code: 'lote-encerrado' });
+        if (snap.data().status !== 'aberto' || snap.data().operador !== operador.uid) throw new Error('O lote está indisponível ou pertence a outro operador.');
+        return;
+      }
+      transaction.set(ref, { status: 'aberto', operador: operador.uid });
+    });
+  }
+
+  async function getEstadoLote(sessao) {
+    const snap = await db.collection('lotes').doc(sessao).get({ source: 'server' });
+    return snap.exists ? snap.data() : null;
+  }
+
+  async function encerrarLote(sessao, operador) {
+    const ref = db.collection('lotes').doc(sessao);
+    return db.runTransaction(async transaction => {
+      const snap = await transaction.get(ref);
+      if (!snap.exists || snap.data().operador !== operador.uid) throw new Error('Lote não encontrado ou pertencente a outro operador.');
+      if (snap.data().status === 'encerrado') return;
+      transaction.update(ref, { status: 'encerrado' });
+    });
+  }
+
   async function registrarFisico(id, extra, operador, statusInformado, comprovante = {}) {
     if (!U.TRANSPORTADORAS.includes(extra.transportadora)) throw new Error('Selecione a transportadora.');
+    extra = { ...extra, motorista: await motoristaCadastrado(extra.motorista) };
     const idDeterministico = comprovante.sessao_id ? idComprovanteLote(comprovante.sessao_id, id) : comprovante.id;
     const resultadoSalvo = dados => {
       if (dados.id_pacote !== normalizeId(id) || (comprovante.sessao_id ? dados.sessao_id !== comprovante.sessao_id : dados.operador !== (operador ? operador.uid : null))) throw new Error('Identificador de comprovante já utilizado.');
-      return { cidade: dados.cidade || null, tentativa_numero: dados.tentativa_numero ?? null, precisa_devolucao: dados.precisa_devolucao === true, status: dados.status_novo || STATUS.NO_PISO, status_anterior: dados.status_anterior || null, repetido: !!comprovante.leitura_id && dados.leitura_id !== comprovante.leitura_id };
+      return { cidade: dados.cidade || null, tentativa_numero: dados.tentativa_numero ?? null, precisa_devolucao: dados.precisa_devolucao === true, status: dados.status_novo || STATUS.NO_PISO, status_anterior: dados.status_anterior || null, repetido: !!comprovante.leitura_id && dados.leitura_id !== comprovante.leitura_id, desfazivel: Object.prototype.hasOwnProperty.call(dados, 'estado_anterior') && typeof dados.evento_registro_id === 'string' };
     };
     if (comprovante.id && comprovante.id !== idDeterministico) {
       const legado = await col.comprovantes().doc(comprovante.id).get();
@@ -329,15 +358,22 @@
       return resultadoSalvo(salvo.data());
     }
     const ref = col.pacotes().doc(normalizeId(id));
-    const eventoRef = col.historico().doc();
+    const eventoRef = comprovante.sessao_id && comprovante.leitura_id ? col.historico().doc('registro_' + comprovante.leitura_id) : col.historico().doc();
     const comprovanteRef = idDeterministico ? col.comprovantes().doc(idDeterministico) : col.comprovantes().doc();
+    const controleRef = comprovante.sessao_id && comprovante.leitura_id ? db.collection('controle_leitura').doc(normalizeId(id)) : null;
     const protegerFaltante = protegerOcorrenciaFaltante();
     return db.runTransaction(async transaction => {
       const anterior = await transaction.get(comprovanteRef);
+      const desfeito = comprovante.leitura_id ? await transaction.get(col.historico().doc('desfeito_' + comprovante.leitura_id)) : null;
+      if (desfeito && desfeito.exists) throw Object.assign(new Error('Esta leitura já foi desfeita; bipe novamente.'), { code: 'leitura-desfeita' });
       if (anterior.exists) {
         return resultadoSalvo(anterior.data());
       }
+      const lote = comprovante.sessao_id && comprovante.leitura_id ? await transaction.get(db.collection('lotes').doc(comprovante.sessao_id)) : null;
+      if (lote && lote.exists && lote.data().status === 'encerrado' && lote.data().operador === operador.uid) throw Object.assign(new Error('O lote está encerrado.'), { code: 'lote-encerrado' });
+      if (lote && (!lote.exists || lote.data().status !== 'aberto' || lote.data().operador !== operador.uid)) throw new Error('O lote está indisponível ou pertence a outro operador.');
       const snap = await transaction.get(ref);
+      const controle = controleRef ? await transaction.get(controleRef) : null;
       protegerFaltante(snap.exists ? snap.data() : null);
       if (snap.exists) verificarReserva(snap.data());
       const statusExistente = snap.exists && snap.data().status;
@@ -362,28 +398,94 @@
       else if (tentativas === 2) dados.status = STATUS.PARA_3TENT;
       if (!snap.exists) dados.criado_em = now();
       else delete dados.criado_em;
+      const desfazivel = !!(comprovante.sessao_id && comprovante.leitura_id);
+      if (desfazivel) dados.ultima_leitura_lote = comprovanteRef.id;
+      const estadoAnterior = snap.exists ? snap.data() : null;
+      const estadoPosterior = { ...(estadoAnterior || {}), ...dados };
+      if (desfazivel) transaction.set(controleRef, { leitura_id: comprovante.leitura_id, comprovante_id: comprovanteRef.id, revisao: controle.exists ? controle.data().revisao + 1 : 1 });
       transaction.set(ref, dados, { merge: true });
       transaction.set(eventoRef, {
         tipo: 'registro_fisico', id_pacote: normalizeId(id),
         status_anterior: statusAnterior,
         status_novo: dados.status || null, operador: operador ? operador.uid : null,
         operador_nome: operador ? operador.nome : null, data_hora: now(),
-        detalhes: { motivo_sistematico: dados.motivo_sistematico || (snap.exists && snap.data().motivo_sistematico) || 'PENDENTE', motorista: dados.motorista, cidade: cidadeRegistrada, tentativa_numero: snap.exists ? (snap.data().tentativa_numero ?? null) : null, ...(snap.exists && (snap.data().transportadora || null) !== dados.transportadora ? { transportadora_anterior: snap.data().transportadora || null, transportadora_nova: dados.transportadora } : {}), ...(precisaDevolucao ? { precisa_devolucao: true, precisa_devolucao_em: dados.precisa_devolucao_em } : {}), ...(faltanteAnterior ? { recuperacao_faltante: true, faltante_ambulancia_id: faltanteAnterior.pacote_faltante_ambulancia_id || null, faltante_em: faltanteAnterior.pacote_faltante_em || null } : {}) }
+        detalhes: { ...(desfazivel ? { comprovante_id: comprovanteRef.id, sessao_id: comprovante.sessao_id, leitura_id: comprovante.leitura_id } : {}), motivo_sistematico: dados.motivo_sistematico || (snap.exists && snap.data().motivo_sistematico) || 'PENDENTE', motorista: dados.motorista, cidade: cidadeRegistrada, tentativa_numero: snap.exists ? (snap.data().tentativa_numero ?? null) : null, ...(snap.exists && (snap.data().transportadora || null) !== dados.transportadora ? { transportadora_anterior: snap.data().transportadora || null, transportadora_nova: dados.transportadora } : {}), ...(precisaDevolucao ? { precisa_devolucao: true, precisa_devolucao_em: dados.precisa_devolucao_em } : {}), ...(faltanteAnterior ? { recuperacao_faltante: true, faltante_ambulancia_id: faltanteAnterior.pacote_faltante_ambulancia_id || null, faltante_em: faltanteAnterior.pacote_faltante_em || null } : {}) }
       });
       transaction.set(comprovanteRef, {
         tipo: 'insucesso_registro', sessao_id: comprovante.sessao_id || comprovanteRef.id, leitura_id: comprovante.leitura_id || null,
-        id_pacote: normalizeId(id), pacotes: [normalizeId(id)], motorista: dados.motorista || '',
+        id_pacote: normalizeId(id), pacotes: [normalizeId(id)], motorista: dados.motorista || '', motorista_chave: normalizarMotorista(dados.motorista),
         operador: operador ? operador.uid : null, operador_nome: operador ? operador.nome : null,
         emitido_em: now(), cidade: cidadeRegistrada, transportadora: dados.transportadora,
         tentativa_numero: snap.exists ? (snap.data().tentativa_numero ?? null) : null,
-        precisa_devolucao: !!precisaDevolucao, status_novo: dados.status || null, status_anterior: statusAnterior
+        precisa_devolucao: !!precisaDevolucao, status_novo: dados.status || null, status_anterior: statusAnterior,
+        ...(desfazivel ? { estado_anterior: estadoAnterior, estado_posterior: estadoPosterior, evento_registro_id: eventoRef.id } : {})
       });
-      return { cidade: cidadeRegistrada, tentativa_numero: snap.exists ? (snap.data().tentativa_numero ?? null) : null, precisa_devolucao: !!precisaDevolucao, status: dados.status || null, status_anterior: statusAnterior };
+      return { cidade: cidadeRegistrada, tentativa_numero: snap.exists ? (snap.data().tentativa_numero ?? null) : null, precisa_devolucao: !!precisaDevolucao, status: dados.status || null, status_anterior: statusAnterior, desfazivel };
+    }).catch(async erro => {
+      if (erro.code !== 'permission-denied' || !comprovante.sessao_id || !comprovante.leitura_id) throw erro;
+      const salvo = await comprovanteRef.get({ source: 'server' });
+      const desfeito = await col.historico().doc('desfeito_' + comprovante.leitura_id).get({ source: 'server' });
+      if (desfeito.exists) throw Object.assign(new Error('Esta leitura já foi desfeita; bipe novamente.'), { code: 'leitura-desfeita' });
+      if (salvo.exists) return resultadoSalvo(salvo.data());
+      const lote = await db.collection('lotes').doc(comprovante.sessao_id).get({ source: 'server' });
+      if (lote.exists && lote.data().operador === operador.uid && lote.data().status === 'encerrado') throw Object.assign(new Error('O lote está encerrado.'), { code: 'lote-encerrado' });
+      throw erro;
+    });
+  }
+
+  function mesmosDados(primeiro, segundo) {
+    if (primeiro === segundo) return true;
+    if (!primeiro || !segundo || typeof primeiro !== 'object' || typeof segundo !== 'object') return false;
+    if (typeof primeiro.isEqual === 'function') return primeiro.isEqual(segundo);
+    if (primeiro instanceof Date || segundo instanceof Date) return primeiro instanceof Date && segundo instanceof Date && primeiro.getTime() === segundo.getTime();
+    if (Array.isArray(primeiro) !== Array.isArray(segundo)) return false;
+    const chaves = Object.keys(primeiro), outras = Object.keys(segundo);
+    return chaves.length === outras.length && chaves.every(chave => Object.prototype.hasOwnProperty.call(segundo, chave) && mesmosDados(primeiro[chave], segundo[chave]));
+  }
+
+  async function desfazerLeitura(id, sessao, leitura, operador) {
+    id = normalizeId(id);
+    if (!id || !sessao || !leitura) throw new Error('Identificação da leitura ausente.');
+    const reciboRef = col.comprovantes().doc(idComprovanteLote(sessao, id));
+    const pacoteRef = col.pacotes().doc(id);
+    const eventoRef = col.historico().doc('desfeito_' + leitura);
+    const controleRef = db.collection('controle_leitura').doc(id);
+    const indiceRef = col.indice().doc(id);
+    return db.runTransaction(async transaction => {
+      const recibo = await transaction.get(reciboRef);
+      const pacote = await transaction.get(pacoteRef);
+      const evento = await transaction.get(eventoRef);
+      const controle = await transaction.get(controleRef);
+      const lote = await transaction.get(db.collection('lotes').doc(sessao));
+      const indice = await transaction.get(indiceRef);
+      const entradas = indice.exists ? indice.data().grupos || [] : [];
+      if (entradas.length > 1) throw new Error('Índice do pacote precisa ser reconciliado; não é possível desfazer.');
+      const grupo = entradas.length ? await transaction.get(col.devolucoes().doc(entradas[0])) : null;
+      if (!lote.exists || lote.data().status !== 'aberto' || lote.data().operador !== operador.uid) throw new Error('O lote está encerrado ou indisponível.');
+      if (pacote.exists) verificarReserva(pacote.data());
+      if (grupo && grupo.exists && (grupo.data().tipo === 'ambulancia' ? grupo.data().status !== 'expedida' : grupo.data().status === 'aberta')) throw new Error('Pacote associado a uma Ambulância ou devolução aberta.');
+      if (evento.exists) return;
+      if (!recibo.exists || recibo.data().leitura_id !== leitura || !Object.prototype.hasOwnProperty.call(recibo.data(), 'estado_anterior') || typeof recibo.data().evento_registro_id !== 'string') throw new Error('Desfazer indisponível para esta leitura.');
+      const dados = recibo.data();
+      if (!controle.exists || controle.data().leitura_id !== leitura || controle.data().comprovante_id !== reciboRef.id || !pacote.exists || !mesmosDados(pacote.data(), dados.estado_posterior)) throw new Error('O pacote foi alterado após a leitura. Não é possível desfazer.');
+      transaction.set(controleRef, { leitura_id: null, comprovante_id: null, revisao: controle.data().revisao + 1 });
+      if (dados.estado_anterior === null) {
+        transaction.delete(pacoteRef);
+        if (indice.exists) transaction.delete(indiceRef);
+      } else transaction.set(pacoteRef, dados.estado_anterior);
+      transaction.delete(reciboRef);
+      transaction.set(eventoRef, { tipo: 'leitura_desfeita', id_pacote: id, status_anterior: pacote.data().status || null, status_novo: dados.estado_anterior && dados.estado_anterior.status || null, operador: operador ? operador.uid : null, operador_nome: operador ? operador.nome : null, data_hora: now(), detalhes: { sessao_id: sessao, leitura_id: leitura, comprovante_id: reciboRef.id, evento_registro_id: dados.evento_registro_id } });
+    }).catch(async erro => {
+      if (erro && erro.code === 'permission-denied') {
+        const lote = await db.collection('lotes').doc(sessao).get({ source: 'server' });
+        if (lote.exists && lote.data().status === 'encerrado') throw new Error('O lote foi encerrado. Não é possível desfazer.');
+      }
+      throw erro;
     });
   }
 
   async function registrarTentativa(id, dados, operador) {
-    const motorista = String(dados.motorista || '').trim();
+    const motorista = await motoristaCadastrado(dados.motorista);
     const dataRota = String(dados.data_rota || '').trim();
     const transportadora = dados.transportadora;
     if (!motorista || !/^\d{4}-\d{2}-\d{2}$/.test(dataRota) || !U.TRANSPORTADORAS.includes(transportadora)) throw new Error('Informe motorista, data da rota e transportadora válidos.');
@@ -748,7 +850,7 @@
 
   async function criarAmbulancia(data, operador) {
     const nome = String(data.nome || '').trim();
-    const motorista = String(data.motorista || '').trim();
+    const motorista = await motoristaCadastrado(data.motorista);
     const dataSaida = String(data.data_saida || '').trim();
     const ids = (data.pacotes || []).map(normalizeId);
     if (!nome || !motorista || !/^\d{4}-\d{2}-\d{2}$/.test(dataSaida) || !ids.length || ids.some(id => !id)) throw new Error('Informe nome, motorista, data de saída e ao menos um pacote.');
@@ -774,7 +876,7 @@
         U.tentativasRealizadas(pacote);
         return { id: ids[indice], status_anterior: pacote.status || null };
       });
-      transaction.set(ref, { tipo: 'ambulancia', exclusao_restrita: true, nome, motorista, data_saida: dataSaida, status: 'aguardando_retirada', itens, criada_em: now(), operador_criacao: operador ? operador.uid : null, operador_criacao_nome: operador ? operador.nome : null });
+      transaction.set(ref, { tipo: 'ambulancia', exclusao_restrita: true, nome, motorista, motorista_chave: normalizarMotorista(motorista), data_saida: dataSaida, status: 'aguardando_retirada', itens, criada_em: now(), operador_criacao: operador ? operador.uid : null, operador_criacao_nome: operador ? operador.nome : null });
       itens.forEach((item, indice) => {
         transaction.set(referencias[indice], { status: STATUS.AGUARDANDO_RETIRADA, reserva_ativa: { tipo: 'ambulancia', id: ref.id, status_anterior: item.status_anterior }, atualizado_em: now() }, { merge: true });
         transaction.set(eventos[indice], { tipo: 'ambulancia', id_pacote: item.id, status_anterior: item.status_anterior, status_novo: STATUS.AGUARDANDO_RETIRADA, operador: operador ? operador.uid : null, operador_nome: operador ? operador.nome : null, data_hora: now(), detalhes: { acao: 'preparacao', ambulancia_id: ref.id, nome } });
@@ -1010,6 +1112,14 @@
     return String(nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-BR').replace(/\s+/g, ' ').trim();
   }
 
+  async function motoristaCadastrado(nome) {
+    const chave = normalizarMotorista(nome);
+    if (!chave || chave.includes('/')) throw new Error('Selecione um motorista cadastrado.');
+    const snap = await col.motoristas().doc(chave).get();
+    if (!snap.exists) throw new Error('Selecione um motorista cadastrado.');
+    return snap.data().nome;
+  }
+
   async function incluirMotorista(nome, ignorarExistente = false) {
     nome = String(nome || '').trim().replace(/\s+/g, ' ');
     const chave = normalizarMotorista(nome);
@@ -1041,8 +1151,8 @@
   }
 
   window.DB = {
-    STATUS, col, listMotoristas, incluirMotorista, importarMotoristas, normalizarMotorista,
-    getPacote, getPacotes, listPacotes, upsertPacote, importarPacote, deletePacote, deletePacotesByIds, clearCollection, setStatus, registrarFisico, registrarTentativa,
+    STATUS, col, listMotoristas, incluirMotorista, importarMotoristas, normalizarMotorista, motoristaCadastrado, abrirLote, encerrarLote, getEstadoLote,
+    getPacote, getPacotes, listPacotes, upsertPacote, importarPacote, deletePacote, deletePacotesByIds, clearCollection, setStatus, registrarFisico, desfazerLeitura, registrarTentativa,
     addHistorico, operadoresRegistroFisico, historicoPacote, listHistorico, deleteHistorico, deleteHistoricoByIds,
     createDevolucao, nomeDevolucao, nomeDe, nomesDevolucoes, adicionarPacotesDevolucao, removerPacoteDevolucao, removerPacotesDevolucao, conferirDevolucao, gruposAbertosPorPacote, TAM_LOTE, getDevolucao, listDevolucoes, updateDevolucao, deleteDevolucao,
     listAmbulancias, criarAmbulancia, incluirPacoteAmbulancia, congelarAmbulancia, finalizarAmbulancia,

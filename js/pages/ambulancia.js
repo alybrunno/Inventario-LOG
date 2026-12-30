@@ -73,14 +73,16 @@
     input.focus();
   }
 
-  function criar(container) {
+  async function criar(container) {
     if (!Auth.isOperador() && !Auth.isSupervisor()) return;
     const id = U.uid('AMB-');
     const pacotes = new Map();
     let ocupada = false;
     let pendente = null;
     const body = el('div');
-    body.innerHTML = `<label>Nome da Ambulância <input id="amb-nome" required></label><label>Motorista <input id="amb-motorista" required></label><label>Data de saída <input id="amb-data" type="date" required></label><div id="amb-scanner"></div><h4>Pacotes</h4><div id="amb-itens"></div>`;
+    let motoristas;
+    try { motoristas = await DB.listMotoristas(); } catch (erro) { toast('Não foi possível carregar os motoristas: ' + (erro.message || erro), 'error'); return; }
+    body.innerHTML = `<label>Nome da Ambulância <input id="amb-nome" required></label><label>Motorista <input id="amb-motorista" list="amb-motoristas" placeholder="Busque ou selecione" autocomplete="off" required><datalist id="amb-motoristas">${motoristas.map(nome => `<option value="${escapeHtml(nome)}"></option>`).join('')}</datalist></label>${motoristas.length ? '' : '<p class="muted">Peça ao Supervisor para cadastrar motoristas.</p>'}<label>Data de saída <input id="amb-data" type="date" required></label><div id="amb-scanner"></div><h4>Pacotes</h4><div id="amb-itens"></div>`;
     function desenhar() {
       const area = $('#amb-itens', body);
       area.innerHTML = '';
@@ -126,7 +128,11 @@
       { label: 'Criar Ambulância', class: 'btn-primary', keepOpen: true, onClick: async close => {
         if (!Auth.isOperador() && !Auth.isSupervisor()) return false;
         if (ocupada) return false;
-        if (!pendente) pendente = { id, nome: $('#amb-nome', body).value.trim(), motorista: $('#amb-motorista', body).value.trim(), data_saida: $('#amb-data', body).value, pacotes: [...pacotes.keys()] };
+        if (!pendente) {
+          const motorista = motoristas.find(nome => DB.normalizarMotorista(nome) === DB.normalizarMotorista($('#amb-motorista', body).value));
+          if (!motorista) { toast('Selecione um motorista cadastrado.', 'warn'); return false; }
+          pendente = { id, nome: $('#amb-nome', body).value.trim(), motorista, data_saida: $('#amb-data', body).value, pacotes: [...pacotes.keys()] };
+        }
         if (!pendente.nome || !pendente.motorista || !pendente.data_saida || !pendente.pacotes.length) { pendente = null; toast('Informe nome, motorista, data de saída e pacotes.', 'warn'); return false; }
         const finishSaving = Scanner.startSaving();
         if (!finishSaving) return false;

@@ -28,7 +28,7 @@
     }
     if (evento.tipo === 'ambulancia') return ({ preparacao: 'Preparação de Ambulância', expedicao: 'Expedição de Ambulância', faltante: 'Pacote faltante na Ambulância' })[acao] || 'Ambulância';
     if (evento.tipo === 'tentativa_entrega') return evento.detalhes && [2, 3].includes(Number(evento.detalhes.tentativa_numero)) ? `Saída para ${Number(evento.detalhes.tentativa_numero)}ª tentativa` : 'Saída para tentativa de entrega';
-    return ({ motivo_preenchido_importacao: 'Motivo preenchido pela importação', importacao_sistematica: 'Importação CSV', registro_fisico: 'Registro físico', segunda_tentativa: 'Saída para 2ª tentativa', atualizacao_lote: 'Atualização em lote', exclusao: 'Exclusão', insucesso: 'Insucesso' })[evento.tipo] || texto(evento.tipo);
+    return ({ motivo_preenchido_importacao: 'Motivo preenchido pela importação', importacao_sistematica: 'Importação CSV', registro_fisico: 'Registro físico', leitura_desfeita: 'Leitura desfeita', segunda_tentativa: 'Saída para 2ª tentativa', atualizacao_lote: 'Atualização em lote', exclusao: 'Exclusão', insucesso: 'Insucesso' })[evento.tipo] || texto(evento.tipo);
   }
 
   function detalhesEvento(evento) {

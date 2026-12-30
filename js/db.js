@@ -339,12 +339,15 @@
   }
 
   async function registrarFisico(id, extra, operador, statusInformado, comprovante = {}) {
+    const motivoInformado = comprovante.sessao_id && comprovante.leitura_id ? extra.motivo_sistematico : null;
+    if (motivoInformado && motivoInformado !== 'PENDENTE' && !U.MOTIVOS.includes(motivoInformado)) throw new Error('Selecione um motivo sistemático válido.');
+    const motivoManual = motivoInformado && motivoInformado !== 'PENDENTE' ? motivoInformado : null;
     if (!U.TRANSPORTADORAS.includes(extra.transportadora)) throw new Error('Selecione a transportadora.');
     extra = { ...extra, motorista: await motoristaCadastrado(extra.motorista) };
     const idDeterministico = comprovante.sessao_id ? idComprovanteLote(comprovante.sessao_id, id) : comprovante.id;
     const resultadoSalvo = dados => {
       if (dados.id_pacote !== normalizeId(id) || (comprovante.sessao_id ? dados.sessao_id !== comprovante.sessao_id : dados.operador !== (operador ? operador.uid : null))) throw new Error('Identificador de comprovante já utilizado.');
-      return { cidade: dados.cidade || null, tentativa_numero: dados.tentativa_numero ?? null, precisa_devolucao: dados.precisa_devolucao === true, status: dados.status_novo || STATUS.NO_PISO, status_anterior: dados.status_anterior || null, repetido: !!comprovante.leitura_id && dados.leitura_id !== comprovante.leitura_id, desfazivel: Object.prototype.hasOwnProperty.call(dados, 'estado_anterior') && typeof dados.evento_registro_id === 'string' };
+      return { cidade: dados.cidade || null, tentativa_numero: dados.tentativa_numero ?? null, precisa_devolucao: dados.precisa_devolucao === true, status: dados.status_novo || STATUS.NO_PISO, status_anterior: dados.status_anterior || null, motivo_sistematico: dados.estado_posterior?.motivo_sistematico ?? null, repetido: !!comprovante.leitura_id && dados.leitura_id !== comprovante.leitura_id, desfazivel: Object.prototype.hasOwnProperty.call(dados, 'estado_anterior') && typeof dados.evento_registro_id === 'string' };
     };
     if (comprovante.id && comprovante.id !== idDeterministico) {
       const legado = await col.comprovantes().doc(comprovante.id).get();
@@ -383,7 +386,8 @@
       const dados = { ...extra, atualizado_em: now() };
       delete dados.motivo_real;
       delete dados.tentativa_reversao;
-      if (!snap.exists) dados.motivo_sistematico = 'PENDENTE';
+      if (motivoManual) dados.motivo_sistematico = motivoManual;
+      else if (!snap.exists) dados.motivo_sistematico = 'PENDENTE';
       else delete dados.motivo_sistematico;
       const faltanteAnterior = snap.exists && snap.data().pacote_faltante === true ? snap.data() : null;
       if (faltanteAnterior) dados.pacote_faltante = false;
@@ -420,7 +424,7 @@
         precisa_devolucao: !!precisaDevolucao, status_novo: dados.status || null, status_anterior: statusAnterior,
         ...(desfazivel ? { estado_anterior: estadoAnterior, estado_posterior: estadoPosterior, evento_registro_id: eventoRef.id } : {})
       });
-      return { cidade: cidadeRegistrada, tentativa_numero: snap.exists ? (snap.data().tentativa_numero ?? null) : null, precisa_devolucao: !!precisaDevolucao, status: dados.status || null, status_anterior: statusAnterior, desfazivel };
+      return { cidade: cidadeRegistrada, tentativa_numero: snap.exists ? (snap.data().tentativa_numero ?? null) : null, precisa_devolucao: !!precisaDevolucao, status: dados.status || null, status_anterior: statusAnterior, motivo_sistematico: estadoPosterior.motivo_sistematico ?? null, desfazivel };
     }).catch(async erro => {
       if (erro.code !== 'permission-denied' || !comprovante.sessao_id || !comprovante.leitura_id) throw erro;
       const salvo = await comprovanteRef.get({ source: 'server' });

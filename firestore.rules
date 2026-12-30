@@ -349,6 +349,15 @@ service cloud.firestore {
         && !desfazimentoValido(id, get(p).data);
     }
 
+    function motivoRegistroValido(c) {
+      let motivo = c.estado_posterior.get('motivo_sistematico', null);
+      let permitidos = ['O pacote foi perdido', 'Não pertence à minha região de entrega', 'Fica em uma área inacessível',
+        'O pacote estava avariado', 'O cliente mudou de endereço', 'Tentativa de roubo',
+        'Não havia ninguém no endereço', 'Não encontrei o endereço', 'Endereço não visitado', 'Recusaram a entrega'];
+      return c.estado_anterior == null ? motivo in permitidos || motivo == 'PENDENTE'
+        : motivo == c.estado_anterior.get('motivo_sistematico', null) || motivo in permitidos;
+    }
+
     function registroReversivel(id) {
       let c = request.resource.data;
       let p = /databases/$(database)/documents/pacotes/$(c.id_pacote);
@@ -359,11 +368,14 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/motoristas/$(c.motorista_chave)).data.nome == c.motorista
         && c.estado_posterior is map && c.estado_posterior.ultima_leitura_lote == id && c.estado_posterior.motorista == c.motorista
         && (c.estado_anterior == null || c.estado_anterior != c.estado_posterior)
+        && motivoRegistroValido(c)
         && c.evento_registro_id is string && c.evento_registro_id == 'registro_' + c.leitura_id
         && !exists(e) && existsAfter(e) && getAfter(e).data.tipo == 'registro_fisico'
         && getAfter(e).data.id_pacote == c.id_pacote && getAfter(e).data.operador == request.auth.uid
         && getAfter(e).data.data_hora == request.time && getAfter(e).data.detalhes.comprovante_id == id
         && getAfter(e).data.detalhes.sessao_id == c.sessao_id && getAfter(e).data.detalhes.leitura_id == c.leitura_id
+        && (c.estado_anterior != null && c.estado_posterior.get('motivo_sistematico', null) == c.estado_anterior.get('motivo_sistematico', null)
+          || getAfter(e).data.detalhes.get('motivo_sistematico', null) == c.estado_posterior.get('motivo_sistematico', null))
         && (c.estado_anterior == null ? !exists(p) : exists(p) && get(p).data == c.estado_anterior)
         && getAfter(p).data == c.estado_posterior
         && getAfter(/databases/$(database)/documents/controle_leitura/$(c.id_pacote)).data.leitura_id == c.leitura_id
@@ -380,12 +392,12 @@ service cloud.firestore {
         && get(original).data.id_pacote == c.id_pacote && get(original).data.detalhes.comprovante_id == id
         && get(original).data.detalhes.sessao_id == c.sessao_id && get(original).data.detalhes.leitura_id == c.leitura_id
         && c.sessao_id is string && loteAberto(c.sessao_id)
-        && c.keys().hasAll(['estado_anterior', 'estado_posterior']) && indiceLivre(c.id_pacote, c.estado_anterior == null)
+        && c.keys().hasAll(['estado_anterior', 'estado_posterior'])
         && exists(p) && get(p).data.get('reserva_ativa', null) == null && get(p).data == c.estado_posterior
         && exists(controle) && get(controle).data.leitura_id == c.leitura_id && get(controle).data.comprovante_id == id
         && getAfter(controle).data.leitura_id == null && getAfter(controle).data.comprovante_id == null
         && (c.estado_anterior == null ? !existsAfter(p) : existsAfter(p) && getAfter(p).data == c.estado_anterior)
-        && existsAfter(e) && getAfter(e).data.tipo == 'leitura_desfeita' && getAfter(e).data.data_hora == request.time
+        && !exists(e) && existsAfter(e) && getAfter(e).data.tipo == 'leitura_desfeita' && getAfter(e).data.data_hora == request.time
         && getAfter(e).data.id_pacote == c.id_pacote && getAfter(e).data.detalhes.comprovante_id == id
         && getAfter(e).data.operador == request.auth.uid;
     }
@@ -426,8 +438,10 @@ service cloud.firestore {
           || (resource != null && request.resource.data.leitura_id == null && request.resource.data.comprovante_id == null
               && resource.data.comprovante_id is string
               && exists(/databases/$(database)/documents/comprovantes/$(resource.data.comprovante_id))
+              && get(/databases/$(database)/documents/comprovantes/$(resource.data.comprovante_id)).data.id_pacote == id
+              && get(/databases/$(database)/documents/comprovantes/$(resource.data.comprovante_id)).data.leitura_id == resource.data.leitura_id
               && !existsAfter(/databases/$(database)/documents/comprovantes/$(resource.data.comprovante_id))
-              && desfazimentoValido(resource.data.comprovante_id, get(/databases/$(database)/documents/comprovantes/$(resource.data.comprovante_id)).data)));
+              && (!sup() || desfazimentoValido(resource.data.comprovante_id, get(/databases/$(database)/documents/comprovantes/$(resource.data.comprovante_id)).data))));
     }
 
     // devolucoes (inclui Ambulâncias).
@@ -536,6 +550,7 @@ service cloud.firestore {
         && get(p).data.id_pacote == request.resource.data.id_pacote
         && get(p).data.sessao_id == detalhes.get('sessao_id', null)
         && get(p).data.leitura_id == detalhes.get('leitura_id', null)
+        && indiceLivre(get(p).data.id_pacote, get(p).data.estado_anterior == null)
         && request.resource.data.operador == request.auth.uid
         && request.resource.data.data_hora == request.time;
     }

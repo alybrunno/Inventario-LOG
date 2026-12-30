@@ -5,6 +5,9 @@
   let ocupado = false;
   let motoristas = [];
   let containerAtual = null;
+  let motivoSelecionado = 'PENDENTE';
+  let sessaoMotivo = null;
+  let capturaCamera = null;
   const idAba = U.uid('aba');
   const chave = () => 'inventariolog:lote:' + Auth.current().uid;
   function combinar(atual, salvo) {
@@ -84,6 +87,10 @@
   function desenhar(container) {
     const encerrado = lote && !!localStorage.getItem(chave() + ':encerrado:' + lote.sessao_id);
     if (encerrado && !lote.pendente && !ocupado) lote = null;
+    if (!lote || encerrado || sessaoMotivo !== lote.sessao_id) {
+      motivoSelecionado = 'PENDENTE';
+      sessaoMotivo = lote ? lote.sessao_id : null;
+    }
     const ativo = !!lote;
     const cab = lote && lote.cabecalho || {};
     const linhas = ativo ? lote.leituras : [];
@@ -94,8 +101,8 @@
       <label>Transportadora <select id="lote-transportadora" ${ativo ? 'disabled' : 'required'}><option value="">Selecione</option>${U.TRANSPORTADORAS.map(nome => `<option ${nome === cab.transportadora ? 'selected' : ''}>${escapeHtml(nome)}</option>`).join('')}</select></label>
       <label>Cidade <select id="lote-cidade" ${ativo ? 'disabled' : 'required'}><option value="">Selecione</option>${CIDADES.map(nome => `<option ${nome === cab.cidade ? 'selected' : ''}>${escapeHtml(nome)}</option>`).join('')}</select></label>
       <label>Data da rota <input id="lote-data" type="date" value="${escapeHtml(cab.data_rota || U.todayISO())}" ${ativo ? 'disabled' : 'required'}></label></div>${!motoristas.length ? '<p class="muted" role="status">Peça ao Supervisor para cadastrar motoristas.</p>' : ''}${ativo ? '<p class="muted small">Lote em andamento</p>' : `<div class="btn-row"><button class="btn btn-primary" type="submit" ${motoristas.length ? '' : 'disabled'}>Iniciar lote →</button></div>`}</form></section>
-      <section class="card"><div class="recebimento-indice">02 · LEITURA CONTÍNUA</div><h3>Bipar pacotes</h3><p class="muted small">${ativo ? 'Leia com a câmera ou digite o ID para continuar.' : 'Inicie o lote para habilitar o campo de leitura e a câmera.'}</p>${ativo ? `<div id="scanner-mount"></div><div class="recebimento-contadores"><div><b>${contar('recebido')}</b><small>Recebidos</small></div><div><b>${contar('bloqueado')}</b><small>Bloqueados</small></div><div><b>${contar('repetido')}</b><small>Repetidos</small></div><div><b>${contar('pendente')}</b><small>Aguardando</small></div></div>` : ''}</section>
-      ${ativo ? `<section class="card"><div class="recebimento-indice">ACOMPANHAMENTO DO LOTE</div><h3>Leituras do lote <span class="pill-count">${linhas.filter(item => item.tipo !== 'desfeito').length}</span></h3><div class="recebimento-lista">${linhas.length ? linhas.slice().reverse().map(item => `<div class="recebimento-item"><strong>${escapeHtml(item.id)}</strong><span>${escapeHtml(item.descricao || '')}</span><b>${escapeHtml(({ recebido: 'Recebido', bloqueado: 'Bloqueado', repetido: 'Repetido', pendente: 'Aguardando', desfeito: 'Desfeito', nao_registrado: 'Não registrada' })[item.tipo])}</b>${item.tipo === 'recebido' && !encerrado ? (item.desfazivel ? `<button type="button" class="btn btn-ghost btn-sm" data-desfazer="${escapeHtml(item.leitura_id)}">Desfazer</button>` : '<small>Desfazer indisponível para leitura antiga</small>') : ''}</div>`).join('') : '<p class="empty">Nenhum pacote lido ainda.</p>'}</div><div class="btn-row">${lote.pendente ? '<button class="btn btn-ghost" id="lote-tentar">Tentar novamente leitura pendente</button>' : ''}<button class="btn btn-ghost" id="lote-comprovante" ${contar('recebido') ? '' : 'disabled'}>Abrir comprovante</button><button class="btn btn-primary" id="lote-encerrar">Encerrar lote</button></div></section>` : ''}</div>`;
+      <section class="card"><div class="recebimento-indice">02 · LEITURA CONTÍNUA</div><h3>Bipar pacotes</h3><p class="muted small">${ativo ? 'Leia com a câmera ou digite o ID para continuar.' : 'Inicie o lote para habilitar o campo de leitura e a câmera.'}</p>${ativo ? `<label>Motivo sistemático <select id="lote-motivo" ${ocupado || lote.pendente || capturaCamera ? 'disabled' : ''}><option value="PENDENTE">Pendente</option>${U.MOTIVOS.map(motivo => `<option value="${escapeHtml(motivo)}">${escapeHtml(motivo)}</option>`).join('')}</select></label><p class="muted small">Válido somente para o próximo pacote bipado.</p><div id="scanner-mount"></div><div class="recebimento-contadores"><div><b>${contar('recebido')}</b><small>Recebidos</small></div><div><b>${contar('bloqueado')}</b><small>Bloqueados</small></div><div><b>${contar('repetido')}</b><small>Repetidos</small></div><div><b>${contar('pendente')}</b><small>Aguardando</small></div></div>` : ''}</section>
+      ${ativo ? `<section class="card"><div class="recebimento-indice">ACOMPANHAMENTO DO LOTE</div><h3>Leituras do lote <span class="pill-count">${linhas.filter(item => item.tipo !== 'desfeito').length}</span></h3><div class="recebimento-lista">${linhas.length ? linhas.slice().reverse().map(item => `<div class="recebimento-item"><strong>${escapeHtml(item.id)}</strong><span>${escapeHtml(item.descricao || '')}${item.tipo === 'recebido' ? `<br><small>Motivo sistemático: ${escapeHtml(item.motivo_sistematico || 'Não informado')}</small>` : item.tipo === 'pendente' ? `<br><small>Motivo selecionado: ${escapeHtml(item.motivo_informado || 'PENDENTE')}</small>` : ''}</span><b>${escapeHtml(({ recebido: 'Recebido', bloqueado: 'Bloqueado', repetido: 'Repetido', pendente: 'Aguardando', desfeito: 'Desfeito', nao_registrado: 'Não registrada' })[item.tipo])}</b>${item.tipo === 'recebido' && !encerrado ? (item.desfazivel ? `<button type="button" class="btn btn-ghost btn-sm" data-desfazer="${escapeHtml(item.leitura_id)}">Desfazer</button>` : '<small>Desfazer indisponível para leitura antiga</small>') : ''}</div>`).join('') : '<p class="empty">Nenhum pacote lido ainda.</p>'}</div><div class="btn-row">${lote.pendente ? '<button class="btn btn-ghost" id="lote-tentar">Tentar novamente leitura pendente</button>' : ''}<button class="btn btn-ghost" id="lote-comprovante" ${contar('recebido') ? '' : 'disabled'}>Abrir comprovante</button><button class="btn btn-primary" id="lote-encerrar">Encerrar lote</button></div></section>` : ''}</div>`;
     if (!ativo) {
       $('#lote-cabecalho', container).addEventListener('submit', async event => {
         event.preventDefault();
@@ -114,7 +121,35 @@
       });
       return;
     }
-    Scanner.mount($('#scanner-mount', container), (id, isCurrent, signal, iniciar, aguardar) => receber(id, container, isCurrent, signal, iniciar, aguardar));
+    Scanner.mount($('#scanner-mount', container), (id, isCurrent, signal, iniciar, aguardar, captura) => receber(id, container, isCurrent, signal, iniciar, aguardar, captura), {
+      iniciar: origem => {
+        const captura = { motivo: motivoSelecionado, sessao: lote && lote.sessao_id };
+        motivoSelecionado = 'PENDENTE';
+        const campo = $('#lote-motivo', container);
+        if (campo) campo.value = motivoSelecionado;
+        if (origem === 'camera') {
+          capturaCamera = captura;
+          if (campo) campo.disabled = true;
+        }
+        return captura;
+      },
+      rejeitar: (captura, motivo) => toast(motivo === 'invalido' ? 'Código inválido. Motivo não aplicado.' : 'Leitura rejeitada. Motivo não aplicado.', 'warn'),
+      finalizarCamera: (captura, entregue, motivo) => {
+        if (capturaCamera !== captura) return;
+        capturaCamera = null;
+        const campo = containerAtual && $('#lote-motivo', containerAtual);
+        if (campo) campo.disabled = !!(ocupado || !lote || lote.pendente);
+        if (!entregue) toast(motivo === 'invalido' ? 'Código inválido. Motivo não aplicado.' : 'Câmera encerrada. Motivo não aplicado.', 'warn');
+      }
+    });
+    const campoMotivo = $('#lote-motivo', container);
+    const focarScanner = () => { const entrada = $('#scanner-mount input', container); if (entrada && !entrada.disabled) entrada.focus(); };
+    campoMotivo.value = motivoSelecionado;
+    campoMotivo.addEventListener('change', () => { motivoSelecionado = campoMotivo.value; focarScanner(); });
+    campoMotivo.addEventListener('blur', evento => {
+      motivoSelecionado = campoMotivo.value;
+      if (!evento.relatedTarget || evento.relatedTarget === document.body) focarScanner();
+    });
     container.querySelectorAll('[data-desfazer]').forEach(botao => botao.addEventListener('click', async () => {
       if (ocupado || !lote) return;
       const atual = lote;
@@ -162,21 +197,24 @@
     };
   }
 
-  async function receber(valor, container, isCurrent, signal, iniciar, aguardar) {
+  async function receber(valor, container, isCurrent, signal, iniciar, aguardar, captura) {
     const id = extrairIdRegistro(valor);
-    if (!id) return;
-    if (ocupado) { beep(false); toast('Aguarde a leitura em andamento e bipe novamente.', 'warn'); return; }
+    if (!id || !captura || !lote || captura.sessao !== lote.sessao_id) { toast('Leitura cancelada. Motivo não aplicado.', 'warn'); return; }
+    const campoMotivo = $('#lote-motivo', container);
+    const motivoInformado = captura.motivo;
+    if (ocupado) { beep(false); toast('Aguarde a leitura em andamento e bipe novamente. Motivo não aplicado.', 'warn'); return; }
     combinarArmazenado(lote);
-    if (lote.pendente && !(lote.pendente.id === id && lote.pendente.aba_id && lote.pendente.aba_id !== idAba)) { toast('Resolva a leitura pendente antes de continuar.', 'warn'); return; }
+    if (lote.pendente && !(lote.pendente.id === id && lote.pendente.aba_id && lote.pendente.aba_id !== idAba)) { toast('Resolva a leitura pendente antes de continuar. Motivo não aplicado.', 'warn'); return; }
     if (lote.leituras.some(item => item.id === id && item.tipo === 'recebido')) {
       lote.leituras.push({ leitura_id: DB.novoIdComprovante(), id, tipo: 'repetido', descricao: 'Já recebido neste lote; nenhuma alteração.' });
-      try { salvarLocal(); } catch (_) { lote.leituras.pop(); toast('Não foi possível salvar o lote neste aparelho.', 'error'); return; }
-      beep(false); desenhar(container); return;
+      try { salvarLocal(); } catch (_) { lote.leituras.pop(); toast('Não foi possível salvar o lote neste aparelho. Motivo não aplicado.', 'error'); return; }
+      beep(false); toast(`Pacote ${id} já recebido neste lote. Motivo não aplicado.`, 'warn'); desenhar(container); return;
     }
     const leituraId = DB.novoIdComprovante();
-    lote.pendente = { id, aba_id: idAba, comprovante: { id: DB.idComprovanteLote(lote.sessao_id, id), sessao_id: lote.sessao_id, leitura_id: leituraId, reabrir_status: null }, status_anterior: null };
-    lote.leituras.push({ leitura_id: leituraId, id, tipo: 'pendente', descricao: 'Aguardando confirmação da gravação.' });
-    try { salvarLocal(); } catch (_) { lote.leituras.pop(); lote.pendente = null; toast('Não foi possível salvar a leitura neste aparelho.', 'error'); return; }
+    lote.pendente = { id, aba_id: idAba, motivo_sistematico: motivoInformado, comprovante: { id: DB.idComprovanteLote(lote.sessao_id, id), sessao_id: lote.sessao_id, leitura_id: leituraId, reabrir_status: null }, status_anterior: null };
+    lote.leituras.push({ leitura_id: leituraId, id, tipo: 'pendente', motivo_informado: motivoInformado, descricao: 'Aguardando confirmação da gravação.' });
+    try { salvarLocal(); } catch (_) { lote.leituras.pop(); lote.pendente = null; toast('Não foi possível salvar a leitura neste aparelho. Motivo não aplicado.', 'error'); return; }
+    if (campoMotivo) campoMotivo.disabled = true;
     await processar(container, { isCurrent, signal, iniciar, aguardar });
   }
 
@@ -196,11 +234,11 @@
         if (terminar && Auth.current() && Auth.current().uid === atual.usuario) {
           await gravar(atual, operador);
           if (encerrado && !atual.pendente) localStorage.setItem(chave() + ':encerrado:' + atual.sessao_id, '1');
-        }
+        } else toast('Leitura pendente de confirmação. Motivo não aplicado a outro pacote.', 'warn');
         return;
       }
       const pacote = await Scanner.medir('getPacote', DB.getPacote(pendente.id));
-      if (contexto.isCurrent && !contexto.isCurrent()) return;
+      if (contexto.isCurrent && !contexto.isCurrent()) { toast('Leitura pendente de confirmação. Motivo não aplicado a outro pacote.', 'warn'); return; }
       const status = pacote && pacote.status;
       if (U.FINALIZADOS.includes(status) && pendente.comprovante.reabrir_status !== status) {
         const confirmar = () => confirmDialog(`O pacote ${pendente.id} está ${status}. Confirmar a reabertura?`, { title: 'Confirmar reabertura', signal: contexto.signal });
@@ -209,18 +247,18 @@
           const item = atual.leituras.find(entrada => entrada.leitura_id === pendente.comprovante.leitura_id);
           item.tipo = 'bloqueado'; item.descricao = 'Reabertura não confirmada.'; atual.pendente = null;
           try { salvarLocal(atual); } catch (_) { item.tipo = 'pendente'; atual.pendente = pendente; }
+          toast('Reabertura não confirmada. Motivo não aplicado.', 'warn');
           return;
         }
         pendente.comprovante.reabrir_status = status;
       }
       pendente.status_anterior = status || U.STATUS.EM_ROTA;
-      try { salvarLocal(atual); } catch (_) { toast('Não foi possível guardar a confirmação neste aparelho.', 'error'); return; }
+      try { salvarLocal(atual); } catch (_) { toast('Não foi possível guardar a confirmação neste aparelho. Motivo não aplicado nesta tentativa; leitura pendente.', 'error'); return; }
       terminar = contexto.iniciar ? contexto.iniciar() : Scanner.startSaving();
-      if (!terminar) return;
-      if (!Auth.current() || Auth.current().uid !== atual.usuario) return;
+      if (!terminar || !Auth.current() || Auth.current().uid !== atual.usuario) { toast('Leitura pendente de confirmação. Motivo não aplicado a outro pacote.', 'warn'); return; }
       await gravar(atual, operador);
     } catch (erro) {
-      toast('Leitura pendente. Verifique a conexão e tente novamente: ' + (erro.message || erro), 'error', 7000);
+      toast('Leitura pendente de confirmação; motivo não aplicado a outro pacote. Verifique a conexão e tente novamente: ' + (erro.message || erro), 'error', 7000);
     } finally {
       ocupado = false;
       if (terminar) terminar();
@@ -230,14 +268,14 @@
 
   async function gravar(atual, operador) {
     const pendente = atual.pendente;
-    const dados = { ...atual.cabecalho, id_pacote: pendente.id, status: U.STATUS.NO_PISO, bipado_fisicamente: true };
+    const dados = { ...atual.cabecalho, id_pacote: pendente.id, status: U.STATUS.NO_PISO, bipado_fisicamente: true, motivo_sistematico: pendente.motivo_sistematico || 'PENDENTE' };
     try {
       const resultado = await DB.registrarFisico(pendente.id, dados, operador, U.STATUS.EM_ROTA, pendente.comprovante);
       const item = atual.leituras.find(entrada => entrada.leitura_id === pendente.comprovante.leitura_id);
-      item.tipo = resultado.repetido ? 'repetido' : 'recebido'; item.desfazivel = !resultado.repetido && resultado.desfazivel === true; item.descricao = resultado.repetido ? 'Já recebido neste lote; nenhuma alteração.' : `${resultado.status_anterior || pendente.status_anterior} → ${resultado.status}`;
+      item.tipo = resultado.repetido ? 'repetido' : 'recebido'; item.desfazivel = !resultado.repetido && resultado.desfazivel === true; item.motivo_sistematico = resultado.motivo_sistematico; item.descricao = resultado.repetido ? 'Já recebido neste lote; nenhuma alteração.' : `${resultado.status_anterior || pendente.status_anterior} → ${resultado.status}`;
       atual.pendente = null;
       try { salvarLocal(atual); } catch (_) { atual.pendente = pendente; item.tipo = 'pendente'; item.descricao = 'Gravação enviada; tente novamente para confirmar.'; toast('Não foi possível salvar a confirmação neste aparelho.', 'error'); return; }
-      beep(!resultado.repetido); toast(resultado.repetido ? `Pacote ${pendente.id} já recebido neste lote.` : `Pacote ${pendente.id} → ${resultado.status}.`, resultado.repetido ? 'warn' : 'ok');
+      beep(!resultado.repetido); toast(resultado.repetido ? `Pacote ${pendente.id} já recebido neste lote. Motivo não aplicado.` : `Pacote ${pendente.id} → ${resultado.status}.`, resultado.repetido ? 'warn' : 'ok');
     } catch (erro) {
       const item = atual.leituras.find(entrada => entrada.leitura_id === pendente.comprovante.leitura_id);
       if (erro.code === 'lote-encerrado') {
@@ -253,7 +291,8 @@
         item.tipo = 'bloqueado'; item.descricao = erro.message; atual.pendente = null;
         try { salvarLocal(atual); } catch (_) { atual.pendente = pendente; item.tipo = 'pendente'; }
       }
-      beep(false); toast(erro.code === 'lote-encerrado' ? `Pacote ${pendente.id} não registrado — lote encerrado. Bipe novamente em um novo lote.` : 'Leitura não confirmada: ' + (erro.message || erro), 'error', 7000);
+      const avisoMotivo = atual.pendente ? ' Motivo não aplicado a outro pacote; leitura pendente de confirmação.' : ' Motivo não aplicado.';
+      beep(false); toast((erro.code === 'lote-encerrado' ? `Pacote ${pendente.id} não registrado — lote encerrado. Bipe novamente em um novo lote.` : 'Leitura não confirmada: ' + (erro.message || erro)) + avisoMotivo, 'error', 7000);
     }
   }
 

@@ -21,6 +21,7 @@
   let mounted = null;
   let readerSequence = 0;
   let saving = null;
+  let entradaDuranteCamera = false;
 
   // Diagnostico discreto: tempo de cada etapa da leitura, guardado em memoria (ultimos 20) e mostrado na tela.
   const diag = { log: [], atual: null, painel: null };
@@ -71,11 +72,24 @@
       navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function';
   }
 
-  function mount(container, onScan) {
-    if (mounted) { mounted.valid = false; mounted.cancel(); }
+  function mount(container, onScan, hooks = {}) {
+    if (mounted) {
+      mounted.valid = false;
+      mounted.cancel();
+      if (session && session.mount === mounted && session.finalizarCaptura) { session.cancelled = true; finish(session); }
+    }
     container.innerHTML = '';
     const mountState = { valid: true, operations: new Set(), cameraOperation: null };
     const emAndamento = new Map();
+    const observarEntradaCamera = event => {
+      if (!hooks.iniciar || !(session && session.finalizarCaptura || mounted && mounted.cameraOperation)) return;
+      if (event.type === 'paste' || event.type === 'beforeinput' || event.type === 'keydown' && /[0-9]/.test(event.key) && event.key.length === 1) entradaDuranteCamera = true;
+    };
+    if (hooks.iniciar) {
+      document.addEventListener('keydown', observarEntradaCamera, true);
+      document.addEventListener('beforeinput', observarEntradaCamera, true);
+      document.addEventListener('paste', observarEntradaCamera, true);
+    }
     mounted = mountState;
     const isMounted = () => mountState.valid && container.isConnected && !!window.Auth && !!Auth.current();
     const cancelOperation = operation => {
@@ -84,11 +98,18 @@
       operation.controller.abort();
       if (operation.code && emAndamento.get(operation.code) === operation) emAndamento.delete(operation.code);
       mountState.operations.delete(operation);
-      if (mountState.cameraOperation === operation) { mountState.cameraOperation = null; if (!saving) processing.hidden = true; }
+      if (mountState.cameraOperation === operation) {
+        mountState.cameraOperation = null;
+        if (!saving) {
+          processing.hidden = true;
+          if (hooks.iniciar && mountState.syncSaving) mountState.syncSaving();
+          if (hooks.iniciar && mountState.focusManual && mountState.valid) mountState.focusManual();
+        }
+      }
     };
     const cancelCameraOperation = () => cancelOperation(mountState.cameraOperation);
     mountState.cancelOne = cancelOperation;
-    mountState.cancel = () => { for (const operation of mountState.operations) cancelOperation(operation); if (!saving || saving.mount !== mountState) processing.remove(); observer.disconnect(); };
+    mountState.cancel = () => { for (const operation of mountState.operations) cancelOperation(operation); if (!saving || saving.mount !== mountState) processing.remove(); observer.disconnect(); document.removeEventListener('keydown', observarEntradaCamera, true); document.removeEventListener('beforeinput', observarEntradaCamera, true); document.removeEventListener('paste', observarEntradaCamera, true); };
     const beginOperation = camera => {
       const operation = { valid: true, controller: new AbortController() };
       mountState.operations.add(operation);
@@ -98,10 +119,11 @@
     const deliver = async (code, operation) => {
       const isCurrent = () => operation.valid && isMounted();
       if (!isCurrent()) {
+        if (hooks.rejeitar) hooks.rejeitar(operation.contexto);
         if (operation.valid && code) { beep(false); toast('Sessão encerrada. Entre novamente para registrar a leitura.', 'error', 6000); }
         return;
       }
-      if (code && emAndamento.has(code)) { toast('Leitura de ' + code + ' já está em processamento.', 'warn'); return; }
+      if (code && emAndamento.has(code)) { if (hooks.rejeitar) hooks.rejeitar(operation.contexto); toast('Leitura de ' + code + ' já está em processamento.', 'warn'); return; }
       if (code) { operation.code = code; emAndamento.set(code, operation); }
       const marca = window.U.feedbackStamp();
       let encerrou = false;
@@ -133,13 +155,13 @@
       iniciarWatchdog();
       try {
         trace('onScan:inicio');
-        await onScan(code, isCurrent, operation.controller.signal, () => isCurrent() ? startSaving(operation) : null, aguardarDecisao);
+        await onScan(code, isCurrent, operation.controller.signal, () => isCurrent() ? startSaving(operation) : null, aguardarDecisao, operation.contexto);
         trace('onScan:fim');
         if (!encerrou && isCurrent() && window.U.feedbackStamp() === marca) toast('Leitura concluída' + (code ? ': ' + code : '') + '.', 'ok', 1800);
       } catch (error) {
         console.error('Falha ao processar leitura:', error && (error.code || error.name));
         trace('onScan:ERRO', error && (error.code || error.name));
-        if (!encerrou && isCurrent()) { beep(false); toast('Não foi possível processar a leitura. Tente novamente.', 'error', 6000); }
+        if (!encerrou && isCurrent()) { if (hooks.rejeitar) hooks.rejeitar(operation.contexto); beep(false); toast('Não foi possível processar a leitura. Tente novamente.', 'error', 6000); }
       } finally {
         clearTimeout(watchdog);
         if (code && emAndamento.get(code) === operation) emAndamento.delete(code);
@@ -149,13 +171,25 @@
     const input = el('input', { type: 'text', placeholder: 'Digite ou bipe o ID do pacote', autocomplete: 'off' });
     const addBtn = el('button', { class: 'btn btn-primary', text: 'OK' });
     const submitManual = (rawValue, cameraOperation) => {
-      if (saving) return;
-      const value = extrairIdRegistro(rawValue === undefined ? input.value : rawValue);
-      if (!value) { beep(false); toast('Informe um ID com pelo menos 11 dígitos numéricos.', 'warn'); return; }
+      if (!cameraOperation && hooks.iniciar && (session && session.finalizarCaptura || mountState.cameraOperation)) return;
+      const raw = rawValue === undefined ? input.value : rawValue;
+      if (!cameraOperation) input.value = '';
+      const contexto = cameraOperation ? cameraOperation.contexto : (hooks.iniciar ? hooks.iniciar('manual') : undefined);
+      if (!cameraOperation && entradaDuranteCamera) {
+        entradaDuranteCamera = false;
+        if (hooks.rejeitar) hooks.rejeitar(contexto);
+        beep(false);
+        toast('Leitura interrompida durante o uso da câmera. Bipe novamente o código completo.', 'warn');
+        return;
+      }
+      if (saving) { if (!cameraOperation && hooks.rejeitar) hooks.rejeitar(contexto); return; }
+      const value = extrairIdRegistro(raw);
+      if (!value) { if (!cameraOperation && hooks.rejeitar) hooks.rejeitar(contexto, 'invalido'); beep(false); toast('Informe um ID com pelo menos 11 dígitos numéricos.', 'warn'); return; }
       if (!cameraOperation) { cancelCameraOperation(); novoRegistro(value, 'manual'); }
       const operation = cameraOperation || beginOperation(false);
-      if (!operation.valid || !isMounted()) return;
-      if (!cameraOperation) { input.value = ''; input.focus(); }
+      if (!cameraOperation) operation.contexto = contexto;
+      if (!operation.valid || !isMounted()) { if (!cameraOperation && hooks.rejeitar) hooks.rejeitar(contexto); return; }
+      if (!cameraOperation) input.focus();
       return deliver(value, operation).finally(() => cancelOperation(operation));
     };
     addBtn.addEventListener('click', () => submitManual());
@@ -175,8 +209,9 @@
     container.appendChild(toggleBtn);
     document.body.appendChild(processing);
     mountState.syncSaving = () => {
-      input.disabled = !!saving;
-      addBtn.disabled = !!saving;
+      const cameraBloqueiaManual = !!(hooks.iniciar && (session && session.finalizarCaptura || mountState.cameraOperation));
+      input.disabled = !!saving || cameraBloqueiaManual;
+      addBtn.disabled = !!saving || cameraBloqueiaManual;
       toggleBtn.disabled = !!saving;
       cancelProcessing.disabled = !!saving;
       cancelProcessing.hidden = !!saving;
@@ -191,14 +226,23 @@
     };
     mountState.syncSaving();
     const observer = new MutationObserver(() => {
-      if (!container.isConnected) { mountState.valid = false; mountState.cancel(); observer.disconnect(); }
+      if (!container.isConnected) {
+        mountState.valid = false;
+        mountState.cancel();
+        if (session && session.mount === mountState && session.finalizarCaptura) { session.cancelled = true; finish(session); }
+        observer.disconnect();
+      }
     });
     observer.observe(document, { childList: true, subtree: true });
-    setTimeout(() => input.focus(), 100);
+    mountState.focusManual = () => { if (!input.disabled && input.isConnected) input.focus(); };
+    setTimeout(mountState.focusManual, 100);
 
     toggleBtn.addEventListener('click', async () => {
       if (session || saving) return;
+      if (hooks.iniciar && input.value) { toast('Conclua ou limpe a leitura manual antes de ligar a câmera.', 'warn'); return; }
       if (!supported()) {
+        const contexto = hooks.iniciar ? hooks.iniciar('camera') : undefined;
+        if (hooks.finalizarCamera) hooks.finalizarCamera(contexto, false);
         toast('Câmera não suportada neste navegador. Use a entrada manual ou um leitor USB.', 'warn', 4500);
         return;
       }
@@ -211,8 +255,18 @@
       overlay.appendChild(closeBtn);
       overlay.appendChild(feedback);
       document.getElementById('modal-root').appendChild(overlay);
-      const active = { overlay, toggleBtn, instance: null, running: false, ending: false, stopPromise: null, htmlOverflow: document.documentElement.style.overflow, bodyOverflow: document.body.style.overflow };
+      const active = { overlay, toggleBtn, instance: null, running: false, ending: false, stopPromise: null, mount: mountState, htmlOverflow: document.documentElement.style.overflow, bodyOverflow: document.body.style.overflow };
+      if (hooks.iniciar) {
+        active.contexto = hooks.iniciar('camera');
+        active.finalizarCaptura = entregue => {
+          if (active.capturaFinalizada) return;
+          active.capturaFinalizada = true;
+          if (hooks.finalizarCamera) hooks.finalizarCamera(active.contexto, entregue, active.motivoEncerramento);
+          if (mounted && mounted.valid) { mounted.syncSaving(); mounted.focusManual(); }
+        };
+      }
       session = active;
+      mountState.syncSaving();
       document.documentElement.style.overflow = 'hidden';
       document.body.style.overflow = 'hidden';
       closeBtn.focus();
@@ -223,7 +277,9 @@
         if (active.ending || active.decoded) return;
         active.decoded = true;
         const code = extrairIdRegistro(decoded);
+        if (!code) active.motivoEncerramento = 'invalido';
         const operation = beginOperation(true);
+        operation.contexto = active.contexto;
         novoRegistro(code, 'camera');
         trace('decodificado');
         // 1) LIDO: feedback imediato (som + vibracao + toast + faixa de processamento), antes de qualquer espera.
@@ -239,8 +295,11 @@
             if (isMounted()) toast('Não foi possível encerrar a câmera. Feche a aba ou use a entrada manual.', 'error', 6000);
             return;
           }
-          if (!active.cancelled && operation.valid && isMounted()) {
+          if (!active.cancelled && operation.valid && isMounted() && code) {
+            if (active.finalizarCaptura) active.finalizarCaptura(true);
             processingText.textContent = 'Consultando e processando leitura…';
+            await submitManual(code, operation);
+          } else if (!code && !active.cancelled && operation.valid && isMounted()) {
             await submitManual(code, operation);
           }
         } catch (error) {
@@ -248,6 +307,7 @@
           beep(false);
           toast('Não foi possível concluir a leitura. Bipe novamente.', 'error', 6000);
         } finally {
+          if (active.finalizarCaptura) active.finalizarCaptura(false);
           cancelOperation(operation);
         }
       };
@@ -342,6 +402,7 @@
     if (active.toggleBtn.isConnected) active.toggleBtn.focus();
     active.stopPromise = (async () => {
       let started = true;
+      let stopped = true;
       try { if (active.startPromise) await withTimeout(active.startPromise, STOP_TIMEOUT_MS, 'A câmera não terminou de iniciar.'); }
       catch (error) {
         started = false;
@@ -368,7 +429,7 @@
       }
       if (active.instance && active.running) {
         try { await withTimeout(Promise.resolve().then(() => active.instance.stop()), STOP_TIMEOUT_MS, 'stop() não respondeu'); }
-        catch (error) { console.error('Falha ao encerrar a câmera:', error && (error.code || error.name)); }
+        catch (error) { stopped = false; console.error('Falha ao encerrar a câmera:', error && (error.code || error.name)); }
       }
       releaseMedia(active);
       if (active.instance) {
@@ -378,8 +439,10 @@
       releaseMedia(active);
       active.overlay.remove();
       if (session === active) session = null;
-      return started;
-    })();
+      return started && (stopped || !active.finalizarCaptura);
+    })().finally(() => {
+      if (!active.decoded && active.finalizarCaptura) active.finalizarCaptura(false);
+    });
     return active.stopPromise;
   }
 

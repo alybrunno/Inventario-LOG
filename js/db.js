@@ -495,10 +495,58 @@
     if (!motorista || !/^\d{4}-\d{2}-\d{2}$/.test(dataRota) || !U.TRANSPORTADORAS.includes(transportadora)) throw new Error('Informe motorista, data da rota e transportadora válidos.');
     const rota = String(dados.rota || '').trim();
     const observacao = String(dados.observacao || '').trim();
-    await verificarDevolucaoLegada([id]);
+    const sessao = dados.sessao_id || null;
+    const leitura = dados.leitura_id || null;
     const ref = col.pacotes().doc(normalizeId(id));
-    const eventoRef = col.historico().doc();
+    const legadoRef = sessao ? col.historico().doc('tentativa_' + idComprovanteLote(sessao, id)) : null;
+    const reversivel = !!(sessao && leitura);
+    const eventoRef = reversivel ? col.historico().doc('saida_' + leitura) : legadoRef || col.historico().doc();
+    const provaRef = reversivel ? db.collection('comprovantes_saida').doc(leitura) : null;
+    const controleRef = reversivel ? db.collection('controle_saida').doc(sessao).collection('pacotes').doc(normalizeId(id)) : null;
+    const resultadoSalvo = evento => {
+      if (evento.id_pacote !== normalizeId(id) || evento.operador !== operador.uid || evento.detalhes.sessao_id !== sessao) throw new Error('Identificador de saída já utilizado.');
+      return { id: normalizeId(id), status: evento.status_novo, tentativa_numero: evento.detalhes.tentativa_numero, repetido: evento.detalhes.leitura_id !== leitura, desfazivel: false };
+    };
+    const resultadoProva = prova => {
+      if (prova.id_pacote !== normalizeId(id) || prova.sessao_id !== sessao || prova.operador !== operador.uid) throw new Error('Identificador de saída já utilizado.');
+      return { id: prova.id_pacote, status: prova.estado_posterior.status, tentativa_numero: prova.estado_posterior.tentativa_numero, repetido: prova.leitura_id !== leitura, desfeito: prova.status === 'desfeita', desfazivel: prova.status === 'ativa' };
+    };
+    try { await verificarDevolucaoLegada([id]); }
+    catch (erro) {
+      if (!sessao) throw erro;
+      if (provaRef) {
+        const prova = await provaRef.get({ source: 'server' });
+        if (prova.exists) return resultadoProva(prova.data());
+        const controle = await controleRef.get({ source: 'server' });
+        if (controle.exists && controle.data().status === 'ativa') {
+          const ativa = await db.collection('comprovantes_saida').doc(controle.data().leitura_id).get({ source: 'server' });
+          if (ativa.exists) return resultadoProva(ativa.data());
+        }
+      }
+      const anterior = await (legadoRef || eventoRef).get({ source: 'server' });
+      if (!anterior.exists) throw erro;
+      return resultadoSalvo(anterior.data());
+    }
     return db.runTransaction(async transaction => {
+      if (reversivel) {
+        const salvo = await transaction.get(provaRef);
+        if (salvo.exists) return resultadoProva(salvo.data());
+        const controle = await transaction.get(controleRef);
+        if (controle.exists && controle.data().status === 'ativa') {
+          const ativa = await transaction.get(db.collection('comprovantes_saida').doc(controle.data().leitura_id));
+          if (!ativa.exists) throw new Error('Comprovante da saída indisponível.');
+          return resultadoProva(ativa.data());
+        }
+        const legado = await transaction.get(legadoRef);
+        if (legado.exists) return resultadoSalvo(legado.data());
+      } else if (sessao) {
+        const evento = await transaction.get(eventoRef);
+        if (evento.exists) return resultadoSalvo(evento.data());
+      }
+      if (sessao) {
+        const lote = await transaction.get(db.collection('lotes').doc(sessao));
+        if (!lote.exists || lote.data().status !== 'aberto' || lote.data().operador !== operador.uid) throw Object.assign(new Error('A saída está encerrada ou indisponível.'), { code: 'saida-encerrada' });
+      }
       const snap = await transaction.get(ref);
       if (!snap.exists) throw new Error('Pacote não encontrado.');
       const atual = snap.data();
@@ -512,9 +560,64 @@
       const dataHora = now();
       const alteracoes = { status: numero === 2 ? STATUS.MOTORISTA_2TENT : STATUS.MOTORISTA_3TENT, motorista, data_rota: dataRota, transportadora, tentativa_numero: numero, ultima_tentativa_em: dataHora, ultima_tentativa_operador: operador ? operador.uid : null, ultima_tentativa_operador_nome: operador ? operador.nome : null, [prefixo + '_em']: dataHora, [prefixo + '_operador']: operador ? operador.uid : null, [prefixo + '_operador_nome']: operador ? operador.nome : null, bipado_fisicamente: true, atualizado_em: now() };
       if (rota) alteracoes.rota = rota;
+      if (reversivel) {
+        alteracoes.ultima_saida_lote = leitura;
+        transaction.set(provaRef, { sessao_id: sessao, leitura_id: leitura, id_pacote: normalizeId(id), operador: operador.uid, status: 'ativa', evento_id: eventoRef.id, controle_id: controleRef.id, estado_anterior: atual, estado_posterior: { ...atual, ...alteracoes } });
+        transaction.set(controleRef, { sessao_id: sessao, id_pacote: normalizeId(id), leitura_id: leitura, status: 'ativa' });
+      }
       transaction.set(ref, alteracoes, { merge: true });
-      transaction.set(eventoRef, { tipo: 'tentativa_entrega', id_pacote: normalizeId(id), status_anterior: atual.status, status_novo: alteracoes.status, operador: operador ? operador.uid : null, operador_nome: operador ? operador.nome : null, data_hora: dataHora, detalhes: { tentativa_numero: numero, motorista, data_rota: dataRota, transportadora, rota: rota || null, observacao: observacao || null } });
-      return { id: normalizeId(id), ...atual, ...alteracoes };
+      transaction.set(eventoRef, { tipo: 'tentativa_entrega', id_pacote: normalizeId(id), status_anterior: atual.status, status_novo: alteracoes.status, operador: operador ? operador.uid : null, operador_nome: operador ? operador.nome : null, data_hora: dataHora, detalhes: { tentativa_numero: numero, motorista, data_rota: dataRota, transportadora, rota: rota || null, observacao: observacao || null, ...(sessao ? { sessao_id: sessao, leitura_id: leitura } : {}), ...(reversivel ? { comprovante_saida_id: leitura } : {}) } });
+      return { id: normalizeId(id), ...atual, ...alteracoes, desfazivel: reversivel };
+    }).catch(async erro => {
+      if (!reversivel || erro.code !== 'permission-denied') throw erro;
+      const salvo = await provaRef.get({ source: 'server' });
+      if (salvo.exists) return resultadoProva(salvo.data());
+      const controle = await controleRef.get({ source: 'server' });
+      if (controle.exists && controle.data().status === 'ativa') {
+        const ativa = await db.collection('comprovantes_saida').doc(controle.data().leitura_id).get({ source: 'server' });
+        if (ativa.exists) return resultadoProva(ativa.data());
+      }
+      const lote = await db.collection('lotes').doc(sessao).get({ source: 'server' });
+      if (lote.exists && lote.data().status === 'encerrado' && lote.data().operador === operador.uid) throw Object.assign(new Error('A saída está encerrada ou indisponível.'), { code: 'saida-encerrada' });
+      throw erro;
+    });
+  }
+
+  async function desfazerTentativa(id, sessao, leitura, operador) {
+    id = normalizeId(id);
+    if (!id || !sessao || !leitura || !operador || !operador.uid) throw new Error('Identificação da saída ausente.');
+    const provaRef = db.collection('comprovantes_saida').doc(leitura);
+    const controleRef = db.collection('controle_saida').doc(sessao).collection('pacotes').doc(id);
+    const pacoteRef = col.pacotes().doc(id);
+    const eventoRef = col.historico().doc('saida_desfeita_' + leitura);
+    return db.runTransaction(async transaction => {
+      const prova = await transaction.get(provaRef);
+      if (!prova.exists) throw new Error('Desfazer indisponível para saída antiga.');
+      const dados = prova.data();
+      if (dados.id_pacote !== id || dados.sessao_id !== sessao || dados.operador !== operador.uid || dados.controle_id !== controleRef.id) throw new Error('Comprovante não corresponde à saída.');
+      if (dados.status === 'desfeita') return { desfeita: true, repetida: true };
+      const lote = await transaction.get(db.collection('lotes').doc(sessao));
+      const pacote = await transaction.get(pacoteRef);
+      const controle = await transaction.get(controleRef);
+      const indice = await transaction.get(col.indice().doc(id));
+      const entradas = indice.exists ? indice.data().grupos || [] : [];
+      if (entradas.length > 1) throw new Error('Índice do pacote precisa ser reconciliado.');
+      const grupo = entradas.length ? await transaction.get(col.devolucoes().doc(entradas[0])) : null;
+      if (!lote.exists || lote.data().status !== 'aberto' || lote.data().operador !== operador.uid) throw new Error('A saída está encerrada ou indisponível.');
+      if (!pacote.exists || !mesmosDados(pacote.data(), dados.estado_posterior)) throw new Error('O pacote foi alterado após a saída. Não é possível desfazer.');
+      verificarReserva(pacote.data());
+      if (grupo && grupo.exists && (grupo.data().tipo === 'ambulancia' ? grupo.data().status !== 'expedida' : grupo.data().status === 'aberta')) throw new Error('Pacote associado a uma Ambulância ou devolução aberta.');
+      if (!controle.exists || controle.data().status !== 'ativa' || controle.data().leitura_id !== leitura) throw new Error('A saída não está mais ativa.');
+      transaction.set(pacoteRef, dados.estado_anterior);
+      transaction.update(provaRef, { status: 'desfeita', desfeita_em: now() });
+      transaction.update(controleRef, { status: 'desfeita' });
+      transaction.set(eventoRef, { tipo: 'tentativa_desfeita', id_pacote: id, status_anterior: dados.estado_posterior.status, status_novo: dados.estado_anterior.status, operador: operador.uid, operador_nome: operador.nome || null, data_hora: now(), detalhes: { sessao_id: sessao, leitura_id: leitura, comprovante_saida_id: leitura, evento_original_id: dados.evento_id } });
+      return { desfeita: true, repetida: false };
+    }).catch(async erro => {
+      if (erro.code !== 'permission-denied') throw erro;
+      const salvo = await provaRef.get({ source: 'server' });
+      if (salvo.exists && salvo.data().status === 'desfeita' && salvo.data().id_pacote === id && salvo.data().sessao_id === sessao && salvo.data().operador === operador.uid && salvo.data().leitura_id === leitura) return { desfeita: true, repetida: true };
+      throw erro;
     });
   }
 
@@ -1156,7 +1259,7 @@
 
   window.DB = {
     STATUS, col, listMotoristas, incluirMotorista, importarMotoristas, normalizarMotorista, motoristaCadastrado, abrirLote, encerrarLote, getEstadoLote,
-    getPacote, getPacotes, listPacotes, upsertPacote, importarPacote, deletePacote, deletePacotesByIds, clearCollection, setStatus, registrarFisico, desfazerLeitura, registrarTentativa,
+    getPacote, getPacotes, listPacotes, upsertPacote, importarPacote, deletePacote, deletePacotesByIds, clearCollection, setStatus, registrarFisico, desfazerLeitura, registrarTentativa, desfazerTentativa,
     addHistorico, operadoresRegistroFisico, historicoPacote, listHistorico, deleteHistorico, deleteHistoricoByIds,
     createDevolucao, nomeDevolucao, nomeDe, nomesDevolucoes, adicionarPacotesDevolucao, removerPacoteDevolucao, removerPacotesDevolucao, conferirDevolucao, gruposAbertosPorPacote, TAM_LOTE, getDevolucao, listDevolucoes, updateDevolucao, deleteDevolucao,
     listAmbulancias, criarAmbulancia, incluirPacoteAmbulancia, congelarAmbulancia, finalizarAmbulancia,

@@ -28,7 +28,7 @@
     }
     if (evento.tipo === 'ambulancia') return ({ preparacao: 'Preparação de Ambulância', expedicao: 'Expedição de Ambulância', faltante: 'Pacote faltante na Ambulância' })[acao] || 'Ambulância';
     if (evento.tipo === 'tentativa_entrega') return evento.detalhes && [2, 3].includes(Number(evento.detalhes.tentativa_numero)) ? `Saída para ${Number(evento.detalhes.tentativa_numero)}ª tentativa` : 'Saída para tentativa de entrega';
-    return ({ motivo_preenchido_importacao: 'Motivo preenchido pela importação', importacao_sistematica: 'Importação CSV', registro_fisico: 'Registro físico', leitura_desfeita: 'Leitura desfeita', segunda_tentativa: 'Saída para 2ª tentativa', atualizacao_lote: 'Atualização em lote', exclusao: 'Exclusão', insucesso: 'Insucesso' })[evento.tipo] || texto(evento.tipo);
+    return ({ motivo_preenchido_importacao: 'Motivo preenchido pela importação', importacao_sistematica: 'Importação CSV', registro_fisico: 'Registro físico', leitura_desfeita: 'Leitura desfeita', tentativa_desfeita: 'Saída desfeita', segunda_tentativa: 'Saída para 2ª tentativa', atualizacao_lote: 'Atualização em lote', exclusao: 'Exclusão', insucesso: 'Insucesso' })[evento.tipo] || texto(evento.tipo);
   }
 
   function detalhesEvento(evento) {
@@ -76,7 +76,7 @@
   function cardEvento(evento) {
     if (evento.cadastro) return `<article class="pacote-evento pacote-evento-cadastro"><div class="pacote-evento-topo"><h4>Importação CSV — dados do cadastro</h4><span class="pacote-evento-origem">Dados do cadastro</span></div><div class="pacote-evento-meta"><span>${escapeHtml(dataHora(evento.data_hora))}</span><span>Operador: ${escapeHtml(texto(evento.operador_nome))}</span></div><p class="pacote-evento-aviso">Informação do cadastro; evento histórico detalhado não disponível.</p><details class="pacote-evento-tecnico"><summary>Dados técnicos</summary><dl>${campo('UID da importação', evento.operador)}</dl></details></article>`;
     const transicao = evento.status_anterior != null || evento.status_novo != null ? `<p class="pacote-transicao"><span>${escapeHtml(texto(U.normalizarStatus(evento.status_anterior)))}</span><span aria-hidden="true"> → </span><span>${escapeHtml(texto(U.normalizarStatus(evento.status_novo)))}</span></p>` : '';
-    return `<article class="pacote-evento"><div class="pacote-evento-topo"><h4>${escapeHtml(nomeEvento(evento))}</h4></div><div class="pacote-evento-meta"><span>${escapeHtml(dataHora(evento.data_hora))}</span><span>Operador: ${escapeHtml(texto(evento.operador_nome))}</span></div>${transicao}${detalhesEvento(evento)}<details class="pacote-evento-tecnico"><summary>Dados técnicos do evento</summary><pre>${escapeHtml(JSON.stringify(evento, (chave, valor) => ['motivo_real', 'tentativa_reversao'].includes(chave) ? undefined : valor, 2))}</pre></details></article>`;
+    return `<article class="pacote-evento"><div class="pacote-evento-topo"><h4>${escapeHtml(nomeEvento(evento))}${evento._saidaDesfeita ? ' — desfeita' : ''}</h4></div><div class="pacote-evento-meta"><span>${escapeHtml(dataHora(evento.data_hora))}</span><span>Operador: ${escapeHtml(texto(evento.operador_nome))}</span></div>${transicao}${detalhesEvento(evento)}<details class="pacote-evento-tecnico"><summary>Dados técnicos do evento</summary><pre>${escapeHtml(JSON.stringify(evento, (chave, valor) => ['motivo_real', 'tentativa_reversao'].includes(chave) ? undefined : valor, 2))}</pre></details></article>`;
   }
 
   async function render(container, params) {
@@ -116,6 +116,8 @@
       const nomes = await DB.nomesDevolucoes(eventos.map(ev => ev.detalhes && ev.detalhes.devolucao_id).filter(Boolean));
       eventos = eventos.map(ev => ev.detalhes && ev.detalhes.devolucao_id && nomes.get(ev.detalhes.devolucao_id) !== ev.detalhes.devolucao_id ? { ...ev, detalhes: { ...ev.detalhes, devolucao_nome: nomes.get(ev.detalhes.devolucao_id) } } : ev);
     } catch (e) { /* mantém os ids */ }
+    const saidasDesfeitas = new Set(eventos.filter(evento => evento.tipo === 'tentativa_desfeita').map(evento => evento.detalhes && evento.detalhes.comprovante_saida_id));
+    eventos = eventos.map(evento => evento.tipo === 'tentativa_entrega' && evento.detalhes && saidasDesfeitas.has(evento.detalhes.comprovante_saida_id) ? { ...evento, _saidaDesfeita: true } : evento);
     const referencia = referenciaCadastro(pacote, eventos);
     if (referencia) eventos.push(referencia);
     eventos.sort((primeiro, segundo) => (instante(segundo.data_hora)?.getTime() || 0) - (instante(primeiro.data_hora)?.getTime() || 0));

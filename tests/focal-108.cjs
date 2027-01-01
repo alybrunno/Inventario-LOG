@@ -243,6 +243,11 @@ const project = 'demo-inventariolog';
       await outraAba.close();
       await op.reload(); await op.waitForSelector('#lote-tentar');
       await op.click('#lote-tentar');
+      if (!gravada) {
+        await op.waitForSelector('#lote-reconhecer');
+        assert.match(await op.locator('.recebimento-lista').innerText(), /Não registrada/);
+        await op.click('#lote-reconhecer');
+      }
       await op.waitForSelector('#lote-cabecalho button');
       const resolvida = await op.evaluate(({ chave, sessao, leitura }) => {
         const prefixo = chave + ':aba:' + sessao + ':';
@@ -440,12 +445,13 @@ const project = 'demo-inventariolog';
     await op.waitForSelector('#amb-motorista', { state: 'detached' });
     const ambulancia = await seed(db => db.collection('devolucoes').get());
     assert.equal(ambulancia.size, 1); assert.equal(ambulancia.docs[0].data().motorista, 'Motorista Teste');
-    await op.evaluate(() => Router.navigate('segunda-tentativa')); await op.waitForSelector('#segunda-scanner input');
-    await op.locator('#segunda-scanner input').fill('20000000004'); await op.locator('#segunda-scanner input').press('Enter'); await op.waitForSelector('#segunda-motorista');
+    await op.evaluate(() => Router.navigate('segunda-tentativa')); await op.waitForSelector('#segunda-motorista');
     assert.equal(await op.locator('#segunda-motoristas option').count(), 1);
     await op.fill('#segunda-motorista', 'Pessoa sem cadastro'); await op.selectOption('#segunda-transp', 'LOG SERVIÇOS'); await op.click('#segunda-dados button'); await op.getByText('Selecione um motorista cadastrado.').last().waitFor();
     assert.equal((await seed(db => db.doc('pacotes/20000000004').get())).data().status, 'Pacote No Piso');
     await op.fill('#segunda-motorista', 'Motorista Teste'); await op.click('#segunda-dados button');
+    await op.waitForSelector('#segunda-scanner input');
+    await op.locator('#segunda-scanner input').fill('20000000004'); await op.locator('#segunda-scanner input').press('Enter');
     await op.waitForFunction(() => document.querySelector('#segunda-count').textContent === '1');
     assert.equal((await seed(db => db.doc('pacotes/20000000004').get())).data().motorista, 'Motorista Teste');
     console.log('OK Nova Ambulância e Nova Tentativa aceitam cadastro e recusam nome livre');

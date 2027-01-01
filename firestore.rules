@@ -402,13 +402,96 @@ service cloud.firestore {
         && getAfter(e).data.operador == request.auth.uid;
     }
 
+    function saidaCriadaValida(id, c) {
+      let p = /databases/$(database)/documents/pacotes/$(c.id_pacote);
+      let e = /databases/$(database)/documents/historico/$(c.evento_id);
+      let t = /databases/$(database)/documents/controle_saida/$(c.sessao_id)/pacotes/$(c.id_pacote);
+      let a = c.estado_anterior;
+      let n = c.estado_posterior;
+      return c.keys().hasOnly(['sessao_id', 'leitura_id', 'id_pacote', 'operador', 'status', 'evento_id', 'controle_id', 'estado_anterior', 'estado_posterior'])
+        && c.leitura_id == id && c.controle_id == c.id_pacote && c.operador == request.auth.uid && c.status == 'ativa'
+        && c.evento_id == 'saida_' + id && loteAberto(c.sessao_id)
+        && exists(p) && get(p).data == a && getAfter(p).data == n && a.get('reserva_ativa', null) == null
+        && a.status in ['Pacote No Piso', 'Para 3ª tentativa'] && a.get('ultima_saida_lote', null) != id && n.ultima_saida_lote == id
+        && n.diff(a).affectedKeys().hasOnly(['status', 'motorista', 'data_rota', 'transportadora', 'tentativa_numero', 'ultima_tentativa_em', 'ultima_tentativa_operador', 'ultima_tentativa_operador_nome', 'segunda_tentativa_em', 'segunda_tentativa_operador', 'segunda_tentativa_operador_nome', 'terceira_tentativa_em', 'terceira_tentativa_operador', 'terceira_tentativa_operador_nome', 'bipado_fisicamente', 'atualizado_em', 'rota', 'ultima_saida_lote'])
+        && n.tentativa_numero in [2, 3] && n.status == (n.tentativa_numero == 2 ? 'Pacote Com Motorista 2ª Tentativa' : 'Pacote Com Motorista 3ª Tentativa')
+        && n.ultima_tentativa_em == request.time && n.atualizado_em == request.time && n.ultima_tentativa_operador == request.auth.uid
+        && !exists(e) && getAfter(e).data.tipo == 'tentativa_entrega' && getAfter(e).data.id_pacote == c.id_pacote
+        && getAfter(e).data.operador == request.auth.uid && getAfter(e).data.data_hora == request.time
+        && getAfter(e).data.status_anterior == a.status && getAfter(e).data.status_novo == n.status
+        && getAfter(e).data.detalhes.tentativa_numero == n.tentativa_numero
+        && getAfter(e).data.detalhes.comprovante_saida_id == id && getAfter(e).data.detalhes.sessao_id == c.sessao_id && getAfter(e).data.detalhes.leitura_id == id
+        && getAfter(t).data == {'sessao_id': c.sessao_id, 'id_pacote': c.id_pacote, 'leitura_id': id, 'status': 'ativa'}
+        && indiceLivre(c.id_pacote, false);
+    }
+
+    function saidaDesfeitaValida(id, c) {
+      let p = /databases/$(database)/documents/pacotes/$(c.id_pacote);
+      let e = /databases/$(database)/documents/historico/$(c.evento_id);
+      let d = /databases/$(database)/documents/historico/$('saida_desfeita_' + id);
+      let t = /databases/$(database)/documents/controle_saida/$(c.sessao_id)/pacotes/$(c.id_pacote);
+      let r = /databases/$(database)/documents/comprovantes_saida/$(id);
+      return c.status == 'ativa' && c.leitura_id == id && c.evento_id == 'saida_' + id && c.operador == request.auth.uid
+        && loteAberto(c.sessao_id) && get(e).data.tipo == 'tentativa_entrega'
+        && get(e).data.id_pacote == c.id_pacote && get(e).data.detalhes.comprovante_saida_id == id
+        && get(e).data.detalhes.sessao_id == c.sessao_id && get(e).data.detalhes.leitura_id == id
+        && get(p).data == c.estado_posterior && get(p).data.get('reserva_ativa', null) == null
+        && getAfter(p).data == c.estado_anterior && indiceLivre(c.id_pacote, false)
+        && getAfter(t).data == {'sessao_id': c.sessao_id, 'id_pacote': c.id_pacote, 'leitura_id': id, 'status': 'desfeita'}
+        && getAfter(r).data.diff(c).affectedKeys().hasOnly(['status', 'desfeita_em'])
+        && getAfter(r).data.status == 'desfeita' && getAfter(r).data.desfeita_em == request.time
+        && !exists(d) && getAfter(d).data.tipo == 'tentativa_desfeita' && getAfter(d).data.id_pacote == c.id_pacote
+        && getAfter(d).data.operador == request.auth.uid && getAfter(d).data.data_hora == request.time
+        && getAfter(d).data.status_anterior == c.estado_posterior.status && getAfter(d).data.status_novo == c.estado_anterior.status
+        && getAfter(d).data.detalhes == {'sessao_id': c.sessao_id, 'leitura_id': id, 'comprovante_saida_id': id, 'evento_original_id': c.evento_id};
+    }
+
+    match /comprovantes_saida/{id} {
+      allow read: if ativo();
+      allow create: if ativo() && saidaCriadaValida(id, request.resource.data);
+      allow update: if ativo() && saidaDesfeitaValida(id, resource.data);
+      allow delete: if false;
+    }
+
+    match /controle_saida/{sessao}/pacotes/{id} {
+      allow read: if ativo();
+      allow create, update: if ativo() && request.resource.data.sessao_id == sessao && request.resource.data.id_pacote == id
+        && ((request.resource.data.status == 'ativa' && (resource == null || resource.data.status == 'desfeita')
+             && existsAfter(/databases/$(database)/documents/comprovantes_saida/$(request.resource.data.leitura_id))
+             && saidaCriadaValida(request.resource.data.leitura_id, getAfter(/databases/$(database)/documents/comprovantes_saida/$(request.resource.data.leitura_id)).data))
+          || (resource != null && resource.data.status == 'ativa' && request.resource.data == {'sessao_id': sessao, 'id_pacote': id, 'leitura_id': resource.data.leitura_id, 'status': 'desfeita'}
+             && get(/databases/$(database)/documents/comprovantes_saida/$(resource.data.leitura_id)).data.id_pacote == id
+             && get(/databases/$(database)/documents/comprovantes_saida/$(resource.data.leitura_id)).data.sessao_id == sessao
+             && provaSaidaDesfeita(resource.data.leitura_id, get(/databases/$(database)/documents/comprovantes_saida/$(resource.data.leitura_id)).data)));
+      allow delete: if false;
+    }
+
+    function provaSaidaDesfeita(id, c) {
+      let p = /databases/$(database)/documents/comprovantes_saida/$(id);
+      return c.status == 'ativa' && c.leitura_id == id && c.operador == request.auth.uid
+        && getAfter(p).data.status == 'desfeita'
+        && getAfter(p).data.diff(c).affectedKeys().hasOnly(['status', 'desfeita_em'])
+        && getAfter(p).data.desfeita_em == request.time;
+    }
+
+    function alteracaoMarcaSaidaValida(id) {
+      let anterior = resource.data.get('ultima_saida_lote', null);
+      let novo = request.resource.data.get('ultima_saida_lote', null);
+      let a = /databases/$(database)/documents/comprovantes_saida/$(anterior is string ? anterior : '__sem_saida__');
+      let n = /databases/$(database)/documents/comprovantes_saida/$(novo is string ? novo : '__sem_saida__');
+      return anterior == novo
+        || (novo is string && !exists(n) && existsAfter(n) && getAfter(n).data.id_pacote == id && saidaCriadaValida(novo, getAfter(n).data))
+        || (anterior is string && exists(a) && get(a).data.id_pacote == id && get(a).data.estado_posterior == resource.data
+            && get(a).data.estado_anterior == request.resource.data && provaSaidaDesfeita(anterior, get(a).data));
+    }
+
     // pacotes: operador e supervisor ativos leem/escrevem; só supervisor apaga (RN-12).
     // O Leitor só altera um pacote junto com a conferência que o autoriza (progresso da conferência
     // de Devolução ou conferência de Ambulância em andamento) e o evento de histórico correspondente.
     match /pacotes/{id} {
       allow read: if ativo() || leitor();
       allow create: if ativo();
-      allow update: if (ativo() && (resource.data.get('ultima_leitura_lote', null) == request.resource.data.get('ultima_leitura_lote', null)
+      allow update: if (ativo() && alteracaoMarcaSaidaValida(id) && (resource.data.get('ultima_leitura_lote', null) == request.resource.data.get('ultima_leitura_lote', null)
           || !restauracaoSemDesfazimento()))
         || (leitor() && request.resource.data.get('ultima_conferencia', null) is string
             && opDev(request.resource.data.ultima_conferencia, id))
@@ -557,7 +640,10 @@ service cloud.firestore {
 
     match /historico/{id} {
       allow read: if ativo() || leitor();
-      allow create: if (ativo() && (request.resource.data.get('tipo', null) != 'leitura_desfeita' || historicoDesfazimentoValido(id)))
+      allow create: if (ativo() && (request.resource.data.get('tipo', null) != 'tentativa_desfeita' || (request.resource.data.get('detalhes', {}).get('comprovante_saida_id', null) is string
+          && id == 'saida_desfeita_' + request.resource.data.detalhes.comprovante_saida_id
+          && provaSaidaDesfeita(request.resource.data.detalhes.comprovante_saida_id, get(/databases/$(database)/documents/comprovantes_saida/$(request.resource.data.detalhes.comprovante_saida_id)).data)))
+          && (request.resource.data.get('tipo', null) != 'leitura_desfeita' || historicoDesfazimentoValido(id)))
         || (leitor() && request.resource.data.get('detalhes', {}).get('conferencia_id', null) is string
             && id == request.resource.data.detalhes.conferencia_id + '_' + request.resource.data.id_pacote
             && opDev(request.resource.data.detalhes.conferencia_id, request.resource.data.id_pacote))

@@ -125,7 +125,7 @@
     }
 
     const tipoLabel = {
-      importacao_sistematica: 'Importação', motivo_preenchido_importacao: 'Motivo preenchido pela importação', registro_fisico: 'Reg. Físico', leitura_desfeita: 'Leitura desfeita', tentativa_entrega: 'Tentativa de entrega', segunda_tentativa: '2ª tentativa',
+      importacao_sistematica: 'Importação', motivo_preenchido_importacao: 'Motivo preenchido pela importação', registro_fisico: 'Reg. Físico', leitura_desfeita: 'Leitura desfeita', tentativa_desfeita: 'Saída desfeita', tentativa_entrega: 'Tentativa de entrega', segunda_tentativa: '2ª tentativa',
       devolucao: 'Devolução', ambulancia: 'Ambulância', atualizacao_lote: 'Lote', exclusao: 'Exclusão'
     };
 

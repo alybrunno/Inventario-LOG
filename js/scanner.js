@@ -123,7 +123,7 @@
         if (operation.valid && code) { beep(false); toast('Sessão encerrada. Entre novamente para registrar a leitura.', 'error', 6000); }
         return;
       }
-      if (code && emAndamento.has(code)) { if (hooks.rejeitar) hooks.rejeitar(operation.contexto); toast('Leitura de ' + code + ' já está em processamento.', 'warn'); return; }
+      if (code && emAndamento.has(code) && !hooks.fila) { if (hooks.rejeitar) hooks.rejeitar(operation.contexto); toast('Leitura de ' + code + ' já está em processamento.', 'warn'); return; }
       if (code) { operation.code = code; emAndamento.set(code, operation); }
       const marca = window.U.feedbackStamp();
       let encerrou = false;
@@ -182,7 +182,7 @@
         toast('Leitura interrompida durante o uso da câmera. Bipe novamente o código completo.', 'warn');
         return;
       }
-      if (saving) { if (!cameraOperation && hooks.rejeitar) hooks.rejeitar(contexto); return; }
+      if (saving && !hooks.fila) { if (!cameraOperation && hooks.rejeitar) hooks.rejeitar(contexto); return; }
       const value = extrairIdRegistro(raw);
       if (!value) { if (!cameraOperation && hooks.rejeitar) hooks.rejeitar(contexto, 'invalido'); beep(false); toast('Informe um ID com pelo menos 11 dígitos numéricos.', 'warn'); return; }
       if (!cameraOperation) { cancelCameraOperation(); novoRegistro(value, 'manual'); }
@@ -210,8 +210,8 @@
     document.body.appendChild(processing);
     mountState.syncSaving = () => {
       const cameraBloqueiaManual = !!(hooks.iniciar && (session && session.finalizarCaptura || mountState.cameraOperation));
-      input.disabled = !!saving || cameraBloqueiaManual;
-      addBtn.disabled = !!saving || cameraBloqueiaManual;
+      input.disabled = !!saving && !hooks.fila || cameraBloqueiaManual;
+      addBtn.disabled = !!saving && !hooks.fila || cameraBloqueiaManual;
       toggleBtn.disabled = !!saving;
       cancelProcessing.disabled = !!saving;
       cancelProcessing.hidden = !!saving;
